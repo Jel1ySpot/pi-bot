@@ -1,4 +1,4 @@
-import { isMedia, message as richMessage, type Context, type Message } from "./sdk"
+import { isMedia, mediaLimit, message as richMessage, type Context, type Message } from "./sdk"
 import { check } from "./packages"
 
 /** Never put the adapter event, channel, resource IDs or platform-specific flags in model input. */
@@ -11,6 +11,7 @@ export async function resolveMessage(
   if (!m.segments) return { role: m.role, content: m.content }
   check(m.role === "user", "只有用户消息支持多模态输入")
   const parts = richMessage(m.segments).segments
+  let total = 0
   for (const part of parts) {
     if (!isMedia(part)) continue
     if (part.ref && m.source && !part.src?.startsWith("data:")) {
@@ -20,6 +21,10 @@ export async function resolveMessage(
       signal.throwIfAborted()
     }
     check(part.src, "附件缺少数据，请直接传入收到的消息，以便适配器解析资源引用")
+    if (part.src.startsWith("data:")) {
+      total += Buffer.byteLength(part.src.slice(part.src.indexOf(",") + 1), "base64")
+      check(total <= mediaLimit, "每条消息的内嵌数据合计不超过 8 MiB")
+    }
     delete part.ref
     delete part.options
   }

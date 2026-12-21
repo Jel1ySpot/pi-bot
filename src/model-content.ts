@@ -30,7 +30,7 @@ function resource(part: MediaSegment) {
   const inline = src.startsWith("data:")
   const ext =
     (part.name || (!inline ? new URL(src).pathname : "")).split(".").pop()?.toLowerCase() ?? ""
-  const declared = inline ? src.slice(5, src.indexOf(";")) : ""
+  const declared = inline ? src.slice(5, src.indexOf(";")).toLowerCase() : ""
   const mime =
     declared && declared !== "application/octet-stream"
       ? declared
@@ -141,6 +141,7 @@ export function wireContent(api: string, messages: Message[]) {
       if (!content) continue
       const row = rows[i]
       const prev = row?.[key]
+      if (prev === content) continue
       const summary = Array.isArray(prev) ? prev.map((p) => p.text ?? "").join("") : prev
       check(
         typeof summary === "string" && summary.trim() === users[i]!.content.trim(),

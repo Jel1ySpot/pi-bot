@@ -175,6 +175,72 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
   }
 }, 20000)
 
+test("cancel a pending attachment, then edit only the provider's context copy", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-cancel-media-"))
+  const started = Promise.withResolvers<AbortSignal>()
+  let ctx!: Context
+  const app = new Runtime(root, [
+    ...builtins,
+    {
+      manifest: {
+        api: 1,
+        id: "media-test",
+        name: "Media",
+        version: "1.0.0",
+        description: "",
+        files: {},
+      },
+      enabled: true,
+      plugin: {
+        setup(c) {
+          ctx = c
+          c.bot("slow", () => {}, {
+            media(_part, _address, signal) {
+              started.resolve(signal)
+              return new Promise<string>((_, reject) =>
+                signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+              )
+            },
+          })
+          c.context(({ messages }) => {
+            messages.at(-1)?.segments?.unshift(h.text("temporary"))
+          })
+          c.provider("inspect", ["input"], ({ messages }) => {
+            const last = messages.at(-1)!
+            expect(last.segments?.[1]?.type).toBe("image")
+            return last.content
+          })
+        },
+      },
+    },
+  ])
+  try {
+    await app.start()
+    const model = "inspect/input",
+      conversation = crypto.randomUUID()
+    const blocked = ctx.chat.send(
+      { bot: "slow", channel: "1", ...h.message([{ type: "image", ref: "1" }]) },
+      { model, conversation },
+    )
+    const signal = await started.promise
+    await expect(ctx.chat.send("busy", { model, conversation })).rejects.toThrow("会话正在生成")
+    ctx.chat.stop(conversation)
+    await expect(blocked).rejects.toThrow()
+    expect(signal.aborted).toBeTrue()
+    expect(ctx.chat.history(conversation)).toEqual([])
+    const sent = await ctx.chat.send([image], { model, conversation })
+    expect(sent.turn.content).toBe("temporary[图片]")
+    expect(ctx.chat.history(conversation)[0]?.content).toBe("[图片]")
+    expect(ctx.chat.history(conversation)[0]?.segments).toHaveLength(1)
+    expect(await ctx.request("agent.run", { model, messages: [userMessage([image])] })).toBe(
+      "temporary[图片]",
+    )
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("map media to Responses, Anthropic and Gemini, never silently downgrade unsupported media", () => {
   const msg = userMessage([image, file])
   const row = () => ({ role: "user", content: msg.content })

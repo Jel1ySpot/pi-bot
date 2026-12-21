@@ -379,6 +379,7 @@ export async function nativeStep(
       parameters: tool.inputSchema,
     })) as ProviderContext["tools"]
   }
+  let mapped = !wire
   const stream = streamSimple(
     model,
     history,
@@ -387,6 +388,7 @@ export async function nativeStep(
           ...options,
           onPayload: (payload, model, signal) => {
             const body = wire(payload)
+            mapped = true
             return options?.onPayload?.(body, model, signal) ?? body
           },
         }
@@ -400,6 +402,8 @@ export async function nativeStep(
           model.api +
           (event.error.errorStatus ? " HTTP " + event.error.errorStatus : "，请检查服务地址与凭据"),
       )
+    if (event.type === "text_delta" || event.type === "done")
+      check(mapped, "模型接口没有接收多模态内容，请切换 API 格式")
     if (event.type === "text_delta") {
       req.delta?.(event.delta)
       result += event.delta
