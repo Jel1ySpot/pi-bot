@@ -15,15 +15,18 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
           id: "webui",
           version: "1.0.0",
           files: {},
-          name: "WebUI",
-          description: "浏览器聊天偏好设置。",
-          settings: {
-            shortcut: { type: "select", label: "发送快捷键", options: ["Enter", "Ctrl + Enter"] },
-            prompts: { type: "boolean", label: "显示快捷提示词", default: true },
-          },
+          name: "聊天界面",
+          description: "设置浏览器发送快捷键和快捷提示词。",
         },
         enabled: true,
-        plugin: { setup() {} },
+        plugin: {
+          setup(ctx) {
+            ctx.settings.register({
+              shortcut: { type: "select", label: "发送快捷键", options: ["Enter", "Ctrl + Enter"] },
+              prompts: { type: "boolean", label: "显示快捷提示词", default: true },
+            })
+          },
+        },
       },
     ],
     packages,

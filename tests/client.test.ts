@@ -9,6 +9,26 @@ import { httpClient } from "../src/remote"
 import { serve } from "../src/server"
 import { Packages, sha } from "../src/packages"
 
+test("headless CLI stays available without an HTTP listener and closes on SIGTERM", async () => {
+  const root = mkdtempSync(join(tmpdir(), "headless-"))
+  const child = Bun.spawn(
+    [process.execPath, "src/main.ts", "--data_path", root, "--headless", "--port", "0"],
+    { stdout: "pipe", stderr: "inherit" },
+  )
+  try {
+    const first = await child.stdout.getReader().read()
+    expect(new TextDecoder().decode(first.value)).toContain("headless")
+    await Bun.sleep(80)
+    expect(child.exitCode).toBeNull()
+    child.kill("SIGTERM")
+    expect(await child.exited).toBe(0)
+  } finally {
+    if (child.exitCode === null) child.kill()
+    await child.exited
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 15000)
+
 const url = "https://raw.githubusercontent.com/org/repo/main/manifest.json"
 function fixture(dir: string) {
   const bytes = (s: string) => new TextEncoder().encode(s)
