@@ -1143,3 +1143,54 @@ dialog form > .primary {
     grid-column: 1/-1;
   }
 }
+.choices {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.choices button {
+  font-size: 12px;
+  padding: 5px 7px;
+  white-space: nowrap;
+  gap: 4px;
+}
+.choices button svg {
+  width: 14px;
+  height: 14px;
+}
+.chips {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-height: 90px;
+  overflow: auto;
+}
+.chips button {
+  color: var(--blue);
+  background: var(--selected);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.options {
+  margin-top: 5px;
+  max-height: 118px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 3px;
+}
+.options label {
+  padding: 4px 6px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.options label:hover {
+  background: var(--soft);
+}
+.options input {
+  flex: none;
+}

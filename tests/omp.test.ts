@@ -13,13 +13,20 @@ test("OMP presets cover the installed chat catalog and dispatch custom OpenAI an
     if (getBundledModels(id).some((m) => isBuiltinApi(m.api))) expect(presets[id]).toBeDefined()
   }
   const seen: string[] = []
+  let generation: Record<string, unknown> = {}
+  let discoveryAuth: string | null = null
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const path = new URL(req.url).pathname
+      if (path === "/v1/models") {
+        discoveryAuth = req.headers.get("authorization")
+        return Response.json({ data: [{ id: "path/one" }, { id: "two" }, { id: "two" }] })
+      }
       seen.push(path)
       const body = (await req.json()) as any
+      if (path === "/v1/chat/completions") generation = body
       if (path === "/api/chat")
         return new Response(
           JSON.stringify({
@@ -56,6 +63,8 @@ test("OMP presets cover the installed chat catalog and dispatch custom OpenAI an
         base: base + "/v1",
         key: "test-secret",
         api: "openai-completions",
+        advanced: true,
+        limits: { sampling: true, temperature: 0.25, topP: 0.85, maxTokens: 1234 },
       },
       { provider: "custom-b", models: ["two"], base, key: "test-key", api: "ollama-chat" },
       { ...presets.anthropic!, enabled: false },
@@ -63,6 +72,15 @@ test("OMP presets cover the installed chat catalog and dispatch custom OpenAI an
     await app.plugins.configure("omp", { providers })
     expect(app.models()).toEqual(["custom-a/path/one", "custom-b/two"])
     expect(JSON.stringify(app.plugins.list())).not.toContain("test-secret")
+    const saved = (app.plugins.list()[0]!.values.providers as import("../src/sdk").Values[])[0]!
+    expect(await app.action("omp", "discover", saved, AbortSignal.timeout(2000))).toEqual({
+      ids: ["path/one", "two"],
+      live: true,
+    })
+    expect(String(discoveryAuth)).toBe("Bearer test-secret")
+    await expect(
+      app.action("omp", "discover", { ...saved, base: base + "/other" }, AbortSignal.timeout(2000)),
+    ).rejects.toThrow("地址")
     const c = app.bus.scope("web", new AbortController().signal)
     for (const model of app.models()) {
       const answer = await c.request(
@@ -79,6 +97,9 @@ test("OMP presets cover the installed chat catalog and dispatch custom OpenAI an
       expect(answer).toBe("hello")
     }
     expect(seen).toEqual(["/v1/chat/completions", "/api/chat"])
+    expect(generation.temperature).toBe(0.25)
+    expect(generation.top_p).toBe(0.85)
+    expect(generation.max_tokens ?? generation.max_completion_tokens).toBe(1234)
     await app.close()
     app = new Runtime(root, [omp])
     await app.start()

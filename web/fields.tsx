@@ -1,5 +1,5 @@
 import { useId, useState, useEffect } from "react"
-import { ChevronDown, Plus, Trash2, ArrowUp, ArrowDown, X } from "lucide-react"
+import { ChevronDown, Plus, Trash2, RefreshCw, ArrowUp, ArrowDown, X } from "lucide-react"
 import type { Settings, Field, SettingData, Values } from "../src/sdk"
 import { visible, initial, object } from "../src/settings"
 import { api } from "./api"
@@ -24,6 +24,9 @@ export function Fields({ plugin, schema, values, change }: EditorProps) {
               value={values[k] ?? initial(f)}
               set={(v) => {
                 const next = { ...values, [k]: v }
+                for (const [key, field] of Object.entries(schema)) {
+                  if (field.secret && field.bind?.includes(k) && values[k] !== v) next[key] = ""
+                }
                 if (f.presets && typeof v === "string" && Object.hasOwn(f.presets, v))
                   Object.assign(next, structuredClone(f.presets[v]))
                 change(next)
@@ -63,6 +66,9 @@ function Input({
       closed = true
     }
   }, [plugin, f.suggestions, source])
+  if (f.type === "array" && f.discover && Array.isArray(v)) {
+    return <Choices plugin={plugin} field={f} parent={parent} values={v} set={set} />
+  }
   if (f.type === "object" && object(v))
     return (
       <fieldset>
@@ -199,5 +205,121 @@ function Input({
       )}
       {help}
     </div>
+  )
+}
+function Choices({
+  field,
+  plugin,
+  parent,
+  values,
+  set,
+}: {
+  field: Field
+  plugin: string
+  parent: Values
+  values: SettingData[]
+  set: (v: SettingData) => void
+}) {
+  const config = field.discover!
+  const payload = JSON.stringify(Object.fromEntries(config.depends.map((k) => [k, parent[k]])))
+  const [query, search] = useState("")
+  const [refresh, fetchAgain] = useState(0)
+  const [status, show] = useState("")
+  const [rows, list] = useState<string[]>([])
+  useEffect(() => {
+    let closed = false
+    list([])
+    show("正在获取…")
+    const timer = setTimeout(() => {
+      api<{ ids: string[]; live: boolean }>("action", {
+        id: plugin,
+        name: config.action,
+        payload: JSON.parse(payload),
+      })
+        .then((data) => {
+          if (closed) return
+          list(data.ids)
+          show(
+            data.ids.length
+              ? (data.live ? "在线" : "内置目录") + " · " + data.ids.length
+              : "未发现模型，可手动添加",
+          )
+        })
+        .catch(() => {
+          if (!closed) show("获取失败，请检查配置或手动添加")
+        })
+    }, 650)
+    return () => {
+      closed = true
+      clearTimeout(timer)
+    }
+  }, [payload, plugin, config.action, refresh])
+  const selected = values.map(String).filter(Boolean)
+  const matches = rows.filter((s) => s.toLowerCase().includes(query.trim().toLowerCase()))
+  function add(text: string) {
+    if (!text || selected.includes(text)) return
+    set([...selected, text])
+    search("")
+  }
+  return (
+    <section className="choices">
+      <div className="line">
+        <b>
+          {field.label} · {selected.length}
+        </b>
+        <button type="button" title="刷新列表" onClick={() => fetchAgain((n) => n + 1)}>
+          <RefreshCw />
+          {status}
+        </button>
+      </div>
+      <div className="chips">
+        {selected.map((item, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => set(selected.filter((_, j) => i !== j))}
+            title={"移除 " + item}
+          >
+            {item}
+            <X />
+          </button>
+        ))}
+      </div>
+      <div className="fieldInput">
+        <input
+          aria-label={field.items?.label}
+          value={query}
+          placeholder="搜索或输入模型名，回车添加"
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              add(query.trim())
+            }
+          }}
+        />
+        <button type="button" onClick={() => add(query.trim())} disabled={!query.trim()}>
+          <Plus />
+          添加
+        </button>
+      </div>
+      {!!matches.length && (
+        <div className="options">
+          {matches.slice(0, 100).map((item) => (
+            <label key={item}>
+              <input
+                type="checkbox"
+                checked={selected.includes(item)}
+                onChange={(e) =>
+                  e.target.checked ? add(item) : set(selected.filter((s) => s !== item))
+                }
+              />
+              {item}
+            </label>
+          ))}
+          {matches.length > 100 && <small>显示前 100 项，请搜索缩小范围</small>}
+        </div>
+      )}
+    </section>
   )
 }

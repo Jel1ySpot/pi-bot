@@ -2,6 +2,7 @@ import {
   getBundledModels,
   getBundledProviders,
   PROVIDER_DESCRIPTORS,
+  STANDARD_EFFORTS,
   type Model,
 } from "@oh-my-pi/pi-catalog"
 import { buildModel } from "@oh-my-pi/pi-catalog/build"
@@ -15,6 +16,8 @@ import {
 import { defineSettings, type InferSettings, type Message, type Values } from "./sdk"
 import type { Builtin } from "./runtime"
 import { check, identifier } from "./packages"
+import { object } from "./settings"
+import { discover, validateEndpoint } from "./discovery"
 
 export const formats = [
   "openai-completions",
@@ -99,13 +102,14 @@ export const ompSettings = defineSettings({
           type: "array",
           label: "模型",
           min: 1,
-          items: { label: "模型名称", required: true, suggestions: "models" },
+          discover: { action: "discover", depends: ["preset", "provider", "base", "api", "key"] },
+          items: { label: "模型名称", required: true },
         },
         enabled: { type: "boolean", label: "启用", default: true },
         advanced: { type: "boolean", label: "高级参数" },
         limits: {
           type: "object",
-          label: "自定义模型参数",
+          label: "生成参数",
           when: { key: "advanced", equals: true },
           properties: {
             contextWindow: {
@@ -116,6 +120,60 @@ export const ompSettings = defineSettings({
               default: 128000,
             },
             maxTokens: { type: "number", label: "输出上限", min: 1, max: 10000000, default: 8192 },
+            timeout: { type: "number", label: "超时（秒）", min: 1, max: 180, default: 120 },
+            attempts: { type: "number", label: "HTTP 最大尝试次数", min: 1, max: 5, default: 2 },
+            reasoning: {
+              type: "select",
+              label: "推理强度",
+              options: ["auto", ...STANDARD_EFFORTS],
+            },
+            sampling: { type: "boolean", label: "自定义采样" },
+            temperature: {
+              type: "number",
+              label: "Temperature",
+              min: 0,
+              max: 2,
+              default: 0.7,
+              when: { key: "sampling", equals: true },
+            },
+            topP: {
+              type: "number",
+              label: "Top P",
+              min: 0,
+              max: 1,
+              default: 1,
+              when: { key: "sampling", equals: true },
+            },
+            topK: {
+              type: "number",
+              label: "Top K（0 为默认）",
+              min: 0,
+              max: 10000,
+              default: 0,
+              when: { key: "sampling", equals: true },
+            },
+            frequencyPenalty: {
+              type: "number",
+              label: "频率惩罚",
+              min: -2,
+              max: 2,
+              default: 0,
+              when: { key: "sampling", equals: true },
+            },
+            presencePenalty: {
+              type: "number",
+              label: "存在惩罚",
+              min: -2,
+              max: 2,
+              default: 0,
+              when: { key: "sampling", equals: true },
+            },
+            stopSequences: {
+              type: "array",
+              label: "停止序列",
+              max: 4,
+              items: { label: "停止序列", required: true },
+            },
           },
         },
       },
@@ -129,18 +187,7 @@ function resolveModel(p: Profile, id: string): Model {
   const api = p.api === "auto" ? (known?.api ?? fallback?.api) : p.api
   check(api && isBuiltinApi(api), "请指定 API 格式")
   const baseUrl = p.base.trim().replace(/\/+$/, "") || known?.baseUrl || fallback?.baseUrl || ""
-  if (p.base) {
-    const url = new URL(baseUrl)
-    check(
-      !url.username &&
-        !url.password &&
-        !url.search &&
-        !url.hash &&
-        (url.protocol === "https:" ||
-          (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))),
-      "仅支持 HTTPS 或本机 HTTP 服务",
-    )
-  }
+  if (p.base) validateEndpoint(baseUrl)
   if (
     !known &&
     ![
@@ -152,7 +199,9 @@ function resolveModel(p: Profile, id: string): Model {
     ].includes(api)
   )
     check(baseUrl, "请填写 Base URL")
-  if (known && known.api === api) return { ...known, baseUrl, ...(p.advanced ? p.limits : {}) }
+  const { contextWindow, maxTokens } = p.limits
+  if (known && known.api === api)
+    return { ...known, baseUrl, ...(p.advanced ? { contextWindow, maxTokens } : {}) }
   return buildModel({
     id,
     name: id,
@@ -162,7 +211,8 @@ function resolveModel(p: Profile, id: string): Model {
     input: ["text"],
     reasoning: false,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    ...p.limits,
+    contextWindow,
+    maxTokens,
   })
 }
 function context(messages: Message[], model: Model): OmpContext {
@@ -205,20 +255,70 @@ export const omp: Builtin = {
   plugin: {
     setup(c) {
       const { providers } = c.settings.register(ompSettings)
-      c.action("models", (preset) =>
-        typeof preset === "string" && Object.hasOwn(presets, preset)
-          ? chatModels(preset).map((m) => m.id)
-          : [],
-      )
+      c.action("discover", async (body, signal) => {
+        check(
+          object(body) &&
+            typeof body.preset === "string" &&
+            Object.hasOwn(presets, body.preset) &&
+            typeof body.base === "string" &&
+            typeof body.api === "string",
+          "无效提供方",
+        )
+        let key = typeof body.key === "string" ? body.key : ""
+        if (object(body.key)) {
+          const marker = body.key.$keep
+          const snapshot = c.plugins.list().find((p) => p.manifest.id === c.id)?.values.providers
+          const index = Array.isArray(snapshot)
+            ? snapshot.findIndex((p) => object(p) && object(p.key) && p.key.$keep === marker)
+            : -1
+          const saved = providers[index]
+          check(
+            saved &&
+              saved.provider === body.provider &&
+              saved.preset === body.preset &&
+              saved.api === body.api &&
+              saved.base === body.base,
+            "地址或提供方已改变，请重新输入密钥",
+          )
+          key = saved.key
+        }
+        return discover(body.preset, body.base, body.api, key, chatModels(body.preset), signal)
+      })
       for (const p of providers) {
         if (!p.enabled) continue
+        const l = p.limits
+        check(
+          [l.attempts, l.maxTokens, l.contextWindow, l.topK].every(Number.isInteger) &&
+            l.maxTokens <= l.contextWindow,
+          "Token 上限、尝试次数和 Top K 需为整数，输出上限不能超过上下文",
+        )
         check(identifier.test(p.provider), "提供方 ID 必须以小写字母开头")
         const models = new Map(p.models.map((id) => [id, resolveModel(p, id)]))
         c.provider(p.provider, [...models.keys()], async (req, { signal }) => {
           const model = models.get(req.model.slice(p.provider.length + 1))!
+          const sampling = p.advanced && l.sampling
           const stream = streamSimple(model, context(req.messages, model), {
+            ...(p.advanced
+              ? {
+                  maxTokens: l.maxTokens,
+                  maxHttpAttempts: l.attempts,
+                  reasoning: STANDARD_EFFORTS.find((e) => e === l.reasoning),
+                  stopSequences: l.stopSequences.length ? l.stopSequences : undefined,
+                }
+              : {}),
+            ...(sampling
+              ? {
+                  temperature: l.temperature,
+                  topP: l.topP,
+                  topK: l.topK || undefined,
+                  frequencyPenalty: l.frequencyPenalty || undefined,
+                  presencePenalty: l.presencePenalty || undefined,
+                }
+              : {}),
             ...req.options,
-            signal,
+            signal: p.advanced
+              ? AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(l.timeout * 1000))])
+              : signal,
             apiKey: p.key || (p.base ? "no-key" : undefined),
           })
           let result = ""

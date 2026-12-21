@@ -89,6 +89,7 @@ export type Field = {
   placeholder?: string
   presets?: Readonly<Record<string, Values>>
   suggestions?: string
+  discover?: { action: string; depends: readonly string[] }
   default?: string | number | boolean
   min?: number
   max?: number
