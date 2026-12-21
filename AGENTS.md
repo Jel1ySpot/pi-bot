@@ -47,6 +47,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `client.watchPlugins` 以取消信号控制订阅，初次连接和插件变更后通知调用方重新拉取状态，回滚时也要刷新运行版本。HTTP 只负责编码通知流和 multipart 上传。WebUI 依据运行版本重挂载组件。
 - `src/scaffold.ts` 在 `/npm/` 仅提供 `create-pi-bot-plugin` 及本机配套 SDK。发布包与初始化器共用 `scaffoldFiles` 白名单。修改模板后验证 npm 创建、类型检查、Vite 首次同步、代码和资源变更及正式构建。`.env.local` 只由开发脚本读取，不进入构建或发布物。
 
+- `marketplace/index.json` 是主仓库维护的市场索引，随发布包分发。`src/marketplace.ts` 按需从主仓库 main 读取，失败时回退到上次有效索引或内置副本。通过 `Packages.preview` 并发检查各插件的清单和 ID，缓存远程结果，每次查询重新比对本机来源、版本和摘要。`src/market-query.ts` 共享搜索和来源匹配规则。WebUI、插件和 MCP 通过 `plugins.marketplace` 查询，安装和更新仍使用已有管理器并绑定确认过的摘要。新增收录或修改索引格式时更新 `tests/marketplace.test.ts`。
 - `src/packages.ts` 校验 GitHub Raw HTTPS 清单、文件路径、大小和 SHA-256。每个目录只有 `manifest.json`、单个 `plugin.js` 和可选 `assets/`。预览后绑定清单摘要，安装默认停用。插件与宿主同权限，只加载可信代码。
 - Runtime 区分持久化定义与当前运行作用域。按插件 ID 互斥变更。启动发出 `plugin.starting` 和 `plugin.started`，启动批次结束发出 `app.ready`。热重载、配置或更新先停止旧作用域，再初始化新实例。失败发出 `plugin.failed` 并尝试恢复旧实例。外部副作用不随回滚撤销。
 - 停止时触发 `plugin.stopping`，取消作用域、逆序执行 `ctx.dispose`，再发出 `plugin.stopped`。关机先发 `app.stopping`，终止聊天并逆序停止插件。生命周期观察者有独立超时，观察失败不阻断变更。

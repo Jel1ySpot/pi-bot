@@ -18,11 +18,37 @@ await manager.enable(manifest.id)
 
 上例假定管理员已审核固定的 `trustedUrl`、`expectedId` 和 `approvedDigest`，目标是声明了 `model` 的插件。清单中的设置名决定了可写入的字段。
 
+## 搜索插件市场
+
+服务端插件、WebUI 和独立客户端都可以使用同一套查询接口。多个关键词用空格隔开，名称、ID、描述、标签和 GitHub 仓库所有者都参与匹配。
+
+```ts
+const manager = ctx.client.plugins
+const { entries, checkedAt, index } = await manager.marketplace({ query: "QQ 适配器" })
+for (const item of entries) {
+  console.log(item.id, item.status, item.installedVersion, item.latest?.version)
+}
+```
+
+`checkedAt` 是检查时间的毫秒时间戳。`index` 为 `github`、`cached` 或 `bundled`，分别表示主仓库索引、进程中上次有效的索引和随应用分发的索引。正常结果缓存 5 分钟，回退或部分失败时缓存 30 秒。传入 `refresh: true` 可立即重新检查。搜索词最长 120 个字符。
+
+| status | 含义 |
+| --- | --- |
+| `available` | 可安装，确认来源和摘要后调用 `manager.install(item.source, item.latest.digest)` |
+| `update` | 同来源有新版本，或版本号相同但清单摘要变化。审核后调用 `manager.update(item.id, item.source, item.latest.digest)` |
+| `installed` | 已安装，清单摘要一致 |
+| `newer` | 本地版本较高，市场不提供降级操作 |
+| `conflict` | 同 ID 已被其他来源、内置插件或开发插件使用 |
+| `unavailable` | 清单读取或校验失败，查看 `error`，其他条目仍可使用 |
+
+调用安装或更新前检查 `item.latest` 是否存在。清单在确认后变化时应重新检查并再次审核，不能省略摘要重试。
+
 ## 方法
 
 | 签名 | 行为 |
 | --- | --- |
 | `list()` | 同步返回插件快照数组，含清单、来源、启用状态、运行状态、错误、公开设置、已配置字段名、模型提供方、机器人和组件 |
+| `marketplace(options?)` | 返回市场条目、索引来源和检查时间，支持 `query` 和 `refresh` |
 | `preview(url)` | 获取并验证清单，返回包含 manifest 和 digest 的 Promise |
 | `install(url, digest?)` | 下载校验，注册为停用，ID 重复时拒绝 |
 | `update(id, url?, digest?)` | 指定新清单或复用原链接，保持启停状态 |

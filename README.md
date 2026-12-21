@@ -24,7 +24,9 @@ bun docs/serve.ts
 
 内置「消息中心」默认启用。安装并配置 Bot 适配器后，在侧栏选择消息中心、Bot 和联系人即可直接聊天。支持图片、语音录制与上传、视频、文件、表情、@、引用和适配器声明的扩展消息。每个 Bot 在本机保留最近 5000 条消息，内嵌附件共享 256 MiB 编码数据配额。停用消息中心会停止记录。详情见[通用消息段](docs/content/docs/bots.mdx)。
 
-在「安装插件 → GitHub 安装」中粘贴 [OneBot v11 安装清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-onebot/main/dist/manifest.json)，配置连接参数并启用。不同平台的媒体与转发支持见 [OneBot 适配器](https://github.com/Jel1ySpot/pi-bot-onebot)。
+打开「插件 → 插件市场」，搜索 [OneBot v11](https://github.com/Jel1ySpot/pi-bot-onebot) 或 [QQ 官方机器人](https://github.com/Jel1ySpot/pi-bot-qbot)。确认来源与摘要后安装，点「管理」配置并启用。点「检查更新 → 可更新」可查看并逐个确认升级。市场收录信息见[主仓库索引](marketplace/index.json)。
+
+也可以在「安装插件 → GitHub 安装」中粘贴 [OneBot v11 安装清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-onebot/main/dist/manifest.json)或其他可信清单地址。
 
 ## Skill 和 MCP
 
