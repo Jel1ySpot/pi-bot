@@ -1,5 +1,22 @@
 /** API v1. Use type-only imports so your plugin ships as one ESM bundle. */
 export type Message = { role: "system" | "user" | "assistant"; content: string }
+export type WindowOptions = { maxMessages?: number; maxChars?: number }
+export type Generation = Omit<ModelRequest, "messages"> &
+  WindowOptions & { system?: string; signal?: AbortSignal }
+export interface Conversation {
+  history(options?: WindowOptions): Message[]
+  append(...messages: Message[]): Promise<void>
+  replace(messages: Message[]): Promise<void>
+  trim(options: WindowOptions): Promise<void>
+  clear(): Promise<void>
+  generate(text: string, options: Generation): Promise<string>
+  summarize(options: Generation & { keep?: number }): Promise<void>
+}
+export interface Memory {
+  open(key: string): Conversation
+  forMessage(message: Incoming, scope?: "user" | "channel"): Conversation
+  window(messages: Message[], options?: WindowOptions): Message[]
+}
 export type ModelRequest = {
   model: string
   messages: Message[]
@@ -77,6 +94,7 @@ export type Extension = {
   slot: "page" | "chat.header" | "chat.composer" | "chat.message"
 }
 export interface Context {
+  readonly memory: Memory
   readonly plugins: PluginManager
   readonly id: string
   readonly signal: AbortSignal

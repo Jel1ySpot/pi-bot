@@ -1,6 +1,7 @@
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
+import { createMemory } from "./memory"
 import { Packages, identifier, check, sha } from "./packages"
 import { Database } from "bun:sqlite"
 import { join, resolve } from "node:path"
@@ -136,6 +137,7 @@ export class Runtime {
     )
     return {
       ...events,
+      memory: createMemory(this.db, id, signal, events.request),
       id,
       signal,
       dataPath,
