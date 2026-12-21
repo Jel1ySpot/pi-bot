@@ -1,3 +1,2 @@
 export { Ajv } from "ajv"
-export { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
-export { StdioClientTransport } from "@modelcontextprotocol/client/stdio"
+export { Ajv2020 } from "ajv/dist/2020"

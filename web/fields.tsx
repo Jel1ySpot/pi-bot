@@ -240,11 +240,11 @@ function Choices({
           show(
             data.ids.length
               ? (data.live ? "在线" : "内置目录") + " · " + data.ids.length
-              : "未发现模型，可手动添加",
+              : "暂无可选项，可手动添加",
           )
         })
         .catch(() => {
-          if (!closed) show("获取失败，请检查配置或手动添加")
+          if (!closed) show("获取失败，请检查插件状态或手动添加")
         })
     }, 650)
     return () => {
@@ -270,6 +270,7 @@ function Choices({
           {status}
         </button>
       </div>
+      {field.description&&<small>{field.description}</small>}
       <div className="chips">
         {selected.map((item, i) => (
           <button
@@ -287,7 +288,7 @@ function Choices({
         <input
           aria-label={field.items?.label}
           value={query}
-          placeholder="搜索或输入模型名，回车添加"
+          placeholder={"搜索或输入" + (field.items?.label ?? "名称") + "，回车添加"}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {

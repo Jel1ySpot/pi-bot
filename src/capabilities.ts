@@ -1,7 +1,7 @@
 import type { Capabilities, Context, Message, Selection, Skill } from "./sdk"
 import type { Bus } from "./bus"
 import { check } from "./packages"
-import { Ajv } from "./deps"
+import { Ajv, Ajv2020 } from "./deps"
 
 export function selection(value: Selection) {
   function ids(list: string[] = []) {
@@ -50,7 +50,8 @@ export function extensions(
         entry.inputSchema.type === "object" && JSON.stringify(entry.inputSchema).length <= 65536,
         "工具参数必须是对象 schema",
       )
-      const validate = new Ajv({
+      const Validator = String(entry.inputSchema.$schema).includes("2020-12") ? Ajv2020 : Ajv
+      const validate = new Validator({
         strict: false,
         ownProperties: true,
         addUsedSchema: false,

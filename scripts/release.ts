@@ -30,13 +30,15 @@ try {
   await collect(".", "src/*.ts")
   // Bundle the tool validator and MCP transports with their transitive dependencies.
   await Bun.build({
-    entrypoints: ["src/deps.ts"],
+    entrypoints: ["src/deps.ts", "src/mcp-deps.ts"],
     target: "bun",
     outdir: join(tmp, "vendor"),
     throw: true,
   })
-  delete files[root + "/src/deps.ts"]
-  files[root + "/src/deps.js"] = Bun.file(join(tmp, "vendor/deps.js"))
+  for (const file of ["deps", "mcp-deps"]) {
+    delete files[root + "/src/" + file + ".ts"]
+    files[root + "/src/" + file + ".js"] = Bun.file(join(tmp, "vendor/" + file + ".js"))
+  }
   // Ship provider dependencies and the native module for the release host.
   await collect(".", "node_modules/@oh-my-pi/**/*")
   await collect(".", "scripts/pack.ts")

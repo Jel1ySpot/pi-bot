@@ -1,5 +1,9 @@
+import { agent } from "./agent"
+import { consumer } from "./consumer"
+import { skills } from "./skills"
+import { mcp } from "./mcp"
 import type { Builtin } from "./runtime"
-import { modelService } from "./providers"
+import { modelService, compatibleStep } from "./providers"
 import type { Handler } from "./sdk"
 import { check } from "./packages"
 
@@ -67,9 +71,8 @@ export const builtins: Builtin[] = [
     enabled: true,
     plugin: {
       setup(c) {
-        c.handle("chat.send", ({ conversation, ...request }, { signal }) =>
-          c.request("model.generate", request, signal),
-        )
+        const run = consumer(c)
+        c.handle("chat.send", (req, { signal }) => run(req, signal))
       },
     },
   },
@@ -138,9 +141,13 @@ export const builtins: Builtin[] = [
             })
             return completions(res, delta)
           },
+          compatibleStep(base!, key ?? ""),
         )
       },
     },
   },
   modelService,
+  agent,
+  skills,
+  mcp,
 ]

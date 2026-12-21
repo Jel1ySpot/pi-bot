@@ -1,3 +1,4 @@
+import type { StepRequest, StepResult, Handler } from "./sdk"
 import {
   getBundledModels,
   getBundledProviders,
@@ -297,10 +298,10 @@ export const modelService: Builtin = {
         )
         check(identifier.test(p.provider), "提供方 ID 必须以小写字母开头")
         const models = new Map(p.models.map((id) => [id, resolveModel(p, id)]))
-        c.provider(p.provider, [...models.keys()], async (req, { signal }) => {
+        const step: Handler<"model.step"> = async (req, { signal }) => {
           const model = models.get(req.model.slice(p.provider.length + 1))!
           const sampling = p.advanced && l.sampling
-          const stream = streamSimple(model, context(req.messages, model), {
+          return nativeStep(model, req, {
             ...(p.advanced
               ? {
                   maxTokens: l.maxTokens,
@@ -324,31 +325,85 @@ export const modelService: Builtin = {
               : signal,
             apiKey: p.key || (p.base ? "no-key" : undefined),
           })
-          let result = ""
-          for await (const event of stream) {
-            if (event.type === "error")
-              throw Error(
-                "模型请求失败 · " +
-                  model.api +
-                  (event.error.errorStatus
-                    ? " HTTP " + event.error.errorStatus
-                    : "，请检查服务地址与凭据"),
-              )
-            if (event.type === "text_delta") {
-              req.delta?.(event.delta)
-              result += event.delta
-            }
-            if (event.type === "done") {
-              const text = event.message.content
-                .filter((x) => x.type === "text")
-                .map((x) => x.text)
-                .join("")
-              return text || result
-            }
-          }
-          throw Error("模型连接提前结束")
-        })
+        }
+        c.provider(
+          p.provider,
+          [...models.keys()],
+          async (req, meta) => (await step({ ...req, definitions: [] }, meta)).text,
+          step,
+        )
       }
     },
   },
+}
+export async function nativeStep(
+  model: Model,
+  req: StepRequest,
+  options: Parameters<typeof streamSimple>[2],
+): Promise<StepResult> {
+  const history = req.previous
+    ? (req.previous.state as ProviderContext)
+    : context(req.messages, model)
+  if (req.previous) {
+    for (const { call, text, isError } of req.previous.results) {
+      history.messages.push({
+        role: "toolResult",
+        toolCallId: call.id,
+        toolName: call.name,
+        content: [{ type: "text", text }],
+        isError: !!isError,
+        timestamp: Date.now(),
+      })
+    }
+  }
+  if (req.definitions.length) {
+    history.tools = req.definitions.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.inputSchema,
+    })) as ProviderContext["tools"]
+  }
+  const stream = streamSimple(model, history, options)
+  let result = ""
+  for await (const event of stream) {
+    if (event.type === "error")
+      throw Error(
+        "模型请求失败 · " +
+          model.api +
+          (event.error.errorStatus ? " HTTP " + event.error.errorStatus : "，请检查服务地址与凭据"),
+      )
+    if (event.type === "text_delta") {
+      req.delta?.(event.delta)
+      result += event.delta
+    }
+    if (event.type === "done") {
+      const text = event.message.content
+        .filter((x) => x.type === "text")
+        .map((x) => x.text)
+        .join("")
+      const calls = event.message.content.filter((x) => x.type === "toolCall")
+      if (calls.length) history.messages.push(event.message)
+      return { text: text || result, calls, state: history }
+    }
+  }
+  throw Error("模型连接提前结束")
+}
+
+export function compatibleStep(base: string, key: string): Handler<"model.step"> {
+  return (req, { signal }) => {
+    const id = req.model.slice(req.model.indexOf("/") + 1)
+    const model = buildModel({
+      id,
+      name: id,
+      api: "openai-completions",
+      provider: "pi-bot-custom",
+      baseUrl: base.replace(/\/+$/, ""),
+      input: ["text"],
+      reasoning: false,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000,
+      maxTokens: 8192,
+    })
+    return nativeStep(model, req, { ...req.options, apiKey: key || "no-key", signal })
+  }
 }
