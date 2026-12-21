@@ -1,0 +1,69 @@
+# Pi Bot
+
+基于 Bun 和 TypeScript 的单用户本地机器人工作台。聊天、模型提供方、平台接入和业务逻辑通过事件通信。
+
+## 从发布包运行
+
+在 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.1.0`。包内已构建好 WebUI，无需再安装 npm 依赖。
+
+```bash
+bun src/main.ts --data_path "$HOME/.local/share/pi-bot" --port 3210
+# 在另一个终端启动随包文档
+bun docs/serve.ts
+```
+
+访问 [Pi Bot](http://127.0.0.1:3210)。默认的 `local/echo` 只回显消息。打开「模型 → 配置服务」，填写兼容接口、密钥和模型名称，保存后选中目标模型。地址需含版本路径，程序会在末尾追加 `/chat/completions`。API 密钥可留空以连接本地服务。
+
+**信任边界**。仅监听 IPv4 回环地址，无多用户认证。请勿直接对公网开放。插件代码和宿主拥有相同的文件、网络及插件管理权限。清单摘要和文件校验不能代替代码审查。密钥在 SQLite 中明文保存，请限制数据目录权限，停机后整体备份。每个目录同时只能由一个实例使用。
+
+## 从源码开发
+
+```bash
+bun install --frozen-lockfile
+bun run check
+bun test
+bun run dev --data_path "$HOME/.local/share/pi-bot"
+```
+
+开发命令先构建页面再监听服务器代码。修改 WebUI 后执行 `bun run build` 并刷新页面。常规启动用 `bun run start`。也可通过 `DATA_PATH` 和 `PORT` 设置目录与端口，默认使用 `./data`、3210。命令行参数优先。
+
+首次发布前执行 `bun install --cwd docs --frozen-lockfile` 安装文档依赖。`bun run release` 先做类型检查和测试，再生成带校验文件的 ZIP。压缩包包含 Bun 服务端源码、构建好的前端与文档、说明、依赖许可、插件打包脚本和示例插件。
+
+## 开发插件
+
+[SDK](src/sdk.ts) 定义接口。每个插件默认导出一个对象，在 `setup(ctx)` 注册事件、模型、适配器和 UI。可选的 `mount` 在浏览器挂载页面或组件。用 `ctx.signal` 和 `ctx.dispose` 清理外部资源。
+
+```ts
+ctx.on("bot.message", async (msg, { signal }) => {
+  if (!msg.text.startsWith("/ask ")) return
+  const answer = await ctx.request("model.generate", {
+    model: "local/echo",
+    messages: [{ role: "user", content: msg.text.slice(5) }],
+  }, signal)
+  await msg.reply(answer, { quote: true })
+})
+```
+
+`ctx.on` 与 `ctx.emit` 用于广播，`ctx.handle` 与 `ctx.request` 用于单一响应，`ctx.use` 可拦截两种分发。`ctx.plugins` 与管理页共用安装、配置、热更新、启停和卸载逻辑。生命周期事件包括 `app.ready`、`app.stopping` 和 `plugin.*`。
+
+```bash
+bun scripts/pack.ts examples/notes dist-plugins/notes
+```
+
+发布包内的 `plugins/` 已包含打包好的 Telegram、Ask 和便签插件。把单个插件目录内的 `manifest.json`、`plugin.js` 及可选的 `assets/` 发布到 GitHub。将 GitHub Raw 的 HTTPS 清单链接粘贴到「插件 → 安装插件」，确认摘要后配置并启用。
+
+## 文档站
+
+```bash
+cd docs
+bun install --frozen-lockfile
+bun run build
+bun serve.ts
+```
+
+打开[开发指南](http://127.0.0.1:4321/docs)。Fumadocs + Astro 同时构建 HTML、每页 Markdown、`/llms.txt` 和 `/llms-full.txt`。附带的 Bun 服务还支持发送 `Accept: text/markdown` 获取同地址的 Markdown。静态托管时直接访问 `.md` 文件。
+
+- [开发起步](docs/content/docs/first.mdx) · [GitHub 发布](docs/content/docs/publish.mdx)
+- [适配器与消息](docs/content/docs/bots.mdx) · [事件与中间件](docs/content/docs/events.mdx)
+- [生命周期](docs/content/docs/lifecycle.mdx) · [WebUI 扩展](docs/content/docs/webui.mdx)
+- [Context](docs/content/docs/context.mdx) · [PluginManager](docs/content/docs/manager.mdx) · [Manifest](docs/content/docs/manifest.mdx)

@@ -83,7 +83,16 @@ export default {
         }
       }
     }
-    const task = poll()
-    ctx.dispose(() => task)
+    let task: Promise<void> | undefined
+    function start() {
+      task ??= poll()
+    }
+    ctx.on("app.ready", start)
+    ctx.on("plugin.started", ({ id, reason }) => {
+      if (id === ctx.id && reason !== "boot") start()
+    })
+    ctx.dispose(async () => {
+      await task
+    })
   },
 } satisfies Plugin

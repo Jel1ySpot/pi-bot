@@ -9,7 +9,8 @@
     "build": "bun build web/index.html --outdir dist --minify --production",
     "start": "bun src/main.ts",
     "check": "tsc --noEmit",
-    "format": "prettier --write src web tests examples"
+    "release": "bun run check && bun test && bun run --cwd docs build && bun scripts/release.ts",
+    "format": "prettier --write src web tests examples scripts"
   },
   "dependencies": {
     "lucide-react": "^1.94.0",

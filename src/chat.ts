@@ -106,6 +106,8 @@ export class Chat {
               controller.enqueue(encoder.encode(JSON.stringify(f) + "\n"))
           }
           try {
+            // Flush headers so the client can stop even before the provider's first token.
+            write({ type: "delta", text: "" })
             const result = await this.events.request(
               "chat.send",
               {
