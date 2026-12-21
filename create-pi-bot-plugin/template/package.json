@@ -1,0 +1,16 @@
+{
+  "name": "pi-bot-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5",
+    "typescript": "~7.1.2",
+    "chokidar": "^6.0.1"
+  }
+}

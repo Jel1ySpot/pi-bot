@@ -1,4 +1,5 @@
 import { handleApi } from "./http"
+import { initializer } from "./scaffold"
 import { join, resolve } from "node:path"
 import { Runtime } from "./runtime"
 import { builtins } from "./builtins"
@@ -54,6 +55,7 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
           return await handleApi(runtime.client("$http", req.signal), route, req)
         }
         if (req.method === "GET") {
+          if (url.pathname.startsWith("/npm/")) return await initializer(url)
           const headers = {
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",

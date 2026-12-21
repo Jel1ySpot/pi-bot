@@ -18,7 +18,7 @@ import { rm } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 
 type Definition = {
-  development?: { hash?: string; updatedAt?: number }
+  development?: { hash?: string; updatedAt?: number; name?: string }
   dynamic?: Settings
   manifest: Manifest
   source?: string
@@ -401,12 +401,17 @@ export class Runtime {
   private async lock<T>(id: string, fn: () => Promise<T>) {
     check(!this.closing && !this.busy.has(id), "插件正在变更，请稍后重试")
     this.busy.add(id)
+    const previous = this.live.get(id)
+    let changed = false
     try {
       const result = await fn()
-      if (this.started) for (const notify of [...this.watchers]) notify()
+      changed = true
       return result
     } finally {
       this.busy.delete(id)
+      // A rollback can also give the previous plugin a fresh runtime revision.
+      if (this.started && (changed || this.live.get(id) !== previous))
+        for (const notify of [...this.watchers]) notify()
     }
   }
   private find(id: string) {
@@ -583,7 +588,7 @@ export class Runtime {
               description: "等待 Vite 首次同步",
               files: {},
             },
-            development: { hash },
+            development: { hash, name },
             enabled: false,
             config: {},
           },
@@ -637,6 +642,7 @@ export class Runtime {
             timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(sha(Buffer.from(token)), "hex")),
           "开发令牌无效或与插件不匹配",
         )
+        if (manifest.name === id && old.development?.name) manifest.name = old.development.name
         const encoded = Buffer.from(JSON.stringify(manifest))
         check(
           encoded.length <= 65536 &&
@@ -652,7 +658,7 @@ export class Runtime {
         })
         try {
           await this.applyBundle(manifest, digest, old, {
-            development: { hash, updatedAt: Date.now() },
+            development: { ...old.development, hash, updatedAt: Date.now() },
           })
         } finally {
           // Keep only the active build, including the previous one after a failed reload.

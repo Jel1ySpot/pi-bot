@@ -1,0 +1,12 @@
+{
+  "name": "create-pi-bot-plugin",
+  "version": "0.1.0",
+  "description": "Create a TypeScript plugin for Pi Bot",
+  "type": "module",
+  "bin": {
+    "create-pi-bot-plugin": "create.mjs"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

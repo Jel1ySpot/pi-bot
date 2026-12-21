@@ -7,6 +7,37 @@ import { httpClient } from "../src/remote"
 import { serve } from "../src/server"
 import { sha } from "../src/packages"
 import { Runtime } from "../src/runtime"
+import { createHash } from "node:crypto"
+import { scaffoldFiles } from "../src/scaffold"
+
+test("the npm initializer serves only the versioned template and matching SDK", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-npm-"))
+  const app = await serve(root, 0)
+  try {
+    const base = new URL("npm/", app.server.url)
+    const res = await fetch(new URL("create-pi-bot-plugin", base))
+    expect(res.status).toBe(200)
+    const meta = (await res.json()) as {
+      "dist-tags": { latest: string }
+      versions: Record<string, { dist: { integrity: string; tarball: string } }>
+    }
+    const { dist } = meta.versions[meta["dist-tags"].latest]!
+    expect(new URL(dist.tarball).origin).toBe(base.origin)
+    const bytes = await (await fetch(dist.tarball)).bytes()
+    expect("sha512-" + createHash("sha512").update(bytes).digest("base64")).toBe(dist.integrity)
+    const files = await new Bun.Archive(bytes).files()
+    expect([...files.keys()].sort()).toEqual(
+      [...scaffoldFiles, "sdk/sdk.ts", "sdk/settings.ts"].map((path) => "package/" + path).sort(),
+    )
+    expect(await files.get("package/sdk/sdk.ts")?.text()).toBe(await Bun.file("src/sdk.ts").text())
+    expect(await files.get("package/template/gitignore")?.text()).toContain(".env*")
+    for (const path of ["vite", "create-pi-bot-plugin/-/private.tgz"])
+      expect((await fetch(new URL(path, base))).status).toBe(404)
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 function build(id: string, version: string): DevelopmentBuild {
   const js = Buffer.from(`export default { setup(c) {
@@ -52,6 +83,7 @@ async function contract(client: Client, app: Runtime) {
     await expect(p.push(second.token, build(id, "x"))).rejects.toThrow("令牌")
     await expect(p.push(token, build("chat", "x"))).rejects.toThrow("令牌")
     expect((await p.push(token, build(id, "1"))).running).toBe(true)
+    expect((await p.list()).find((x) => x.manifest.id === id)?.manifest.name).toBe("Dev Test")
     await client.settings.update(id, { prefix: "b" })
     const original = (await p.list()).find((x) => x.manifest.id === id)!.revision!
     expect(await app.asset(id, original, "assets/hi.txt").text()).toBe("1")

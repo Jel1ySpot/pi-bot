@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { version } from "../package.json"
 import { pack } from "./pack"
 import { sha } from "../src/packages"
+import { scaffoldFiles } from "../src/scaffold"
 
 const tmp = await mkdtemp(join(tmpdir(), "pi-release-"))
 await mkdir("release", { recursive: true })
@@ -42,6 +43,10 @@ try {
   // Ship provider dependencies and the native module for the release host.
   await collect(".", "node_modules/@oh-my-pi/**/*")
   await collect(".", "scripts/pack.ts")
+  for (const file of scaffoldFiles) {
+    const path = "create-pi-bot-plugin/" + file
+    files[root + "/" + path] = Bun.file(path)
+  }
   await collect(".", "examples/**/*")
   await collect(".", "docs/content/docs/*")
   await collect(".", "docs/serve.ts")
