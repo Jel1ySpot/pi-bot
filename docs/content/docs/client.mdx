@@ -70,7 +70,7 @@ if (Array.isArray(rows) && rows.length) {
 | --- | --- |
 | `chat.list()` | 按最近更新顺序返回会话 ID、标题与时间戳 |
 | `chat.history(id)` | 按时间顺序读取消息和生成状态 |
-| `chat.send(text, options?)` | 发送并返回 `{ conversation, turn }`，省略 conversation 会创建新会话 |
+| `chat.send(input, options?)` | 接受文字、消息段数组或 Bot 消息，返回 `{ conversation, turn }`。省略 conversation 会创建新会话。详见[多模态输入](/docs/multimodal) |
 | `chat.retry(id, options?)` | 替换末尾的助手回复 |
 | `chat.stop(id)` | 请求停止当前生成 |
 | `chat.rename(id, title)` | 更新标题 |

@@ -61,7 +61,7 @@ ctx.route("GET", "/example/models", async (request, client, signal) => {
 | `bot.media` | request | `Address & { part: MediaSegment }` | string |
 | `bot.expand` | request | `Address & { part: CustomSegment }` | ExpandedMessage[] |
 | `model.generate` | request | ModelRequest | string |
-| `agent.run` | request | ModelRequest | string |
+| `agent.run` | request | ModelRequest，或将 messages 改为可选并提供 input: ChatInput | string |
 | `model.step` | request | StepRequest | StepResult |
 | `context.prepare` | request | ContextDraft | Message[] |
 | `skill.read` | request | id | string |
@@ -71,7 +71,13 @@ ctx.route("GET", "/example/models", async (request, client, signal) => {
 | `settings.changed` | emit | id、operation、revision | void |
 
 ```ts
-type Message = {role: "system" | "user" | "assistant"; content: string}
+type ChatInput = string | readonly Segment[] | ({text: string; segments?: readonly Segment[]} & Partial<Address>)
+type Message = {
+  role: "system" | "user" | "assistant"
+  content: string
+  segments?: Segment[]
+  source?: Address
+}
 type ModelRequest = {
   model: string
   conversation?: string
@@ -96,6 +102,8 @@ type Received = Incoming & {
   reply(content: string | readonly Segment[], options?: {quote?: boolean}): Promise<void>
 }
 ```
+
+`userMessage(input: ChatInput): Message` 构造用户消息。传入完整 Bot 消息时，只保留文字、消息段和解析引用所需的临时来源。详见[多模态输入](/docs/multimodal)。
 
 ## 注册接口
 

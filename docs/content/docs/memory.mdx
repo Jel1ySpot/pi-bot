@@ -25,7 +25,7 @@ ctx.on("bot.message", async (message, {signal}) => {
 | --- | --- |
 | `history(limits?)` | 同步读取已提交的历史副本，省略参数时返回完整历史 |
 | `append(...messages)` / `replace(messages)` | 追加或替换 |
-| `generate(text, options)` | 调用 model.generate，成功后一起保存用户和助手消息 |
+| `generate(input, options)` | 接受文字、消息段数组或完整 Bot 消息，调用 model.generate，成功后一起保存用户、附件和助手消息。见[多模态输入](/docs/multimodal) |
 | `trim(limits)` | 仅保留窗口内的消息，永久移除其余历史 |
 | `summarize({model, keep, ...})` | 用模型概括较早的历史，存为系统摘要。默认至少保留最后六条，可能多留一条以保持问答配对 |
 | `clear()` | 清空会话 |
@@ -43,4 +43,4 @@ ctx.use("chat.send", (req, next) => next({
 }))
 ```
 
-`window` 保留开头的系统消息并从最新消息向前取连续后缀，不修改原数组。默认上限 80 条、128000 个 UTF-16 代码单元。字符预算并非模型 token 数。WebUI 历史和插件会话分开保存，后者每条会话序列化上限为 400 万个代码单元。
+`window` 保留开头的系统消息并从最新消息向前取连续后缀，不修改原数组。默认上限 80 条、128000 个 UTF-16 代码单元。字符预算按文字摘要计算，不能直接换算为模型 token 数。WebUI 历史和插件会话分开保存。插件会话序列化后最多 33554432 个代码单元，包含附件的 Base64 数据。处理大型附件时请及时裁剪历史。

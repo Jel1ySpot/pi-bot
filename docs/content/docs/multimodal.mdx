@@ -1,0 +1,87 @@
+---
+title: 多模态输入
+description: 把 Bot 收到的图片、语音、视频和文件交给 Chat、Agent 或模型插件。
+---
+
+## 从 Bot 转给 Agent
+
+把收到的 `msg` 直接作为 `input`。包含平台资源 ID 的消息要保留来源，这样宿主才能通过适配器的 `bot.media` 获取数据。只传 `msg.text` 会得到文字和附件摘要。
+
+```ts
+ctx.on("bot.message", async (msg, { signal }) => {
+  // 示例仅处理指定频道。请替换频道、模型 ID，并确认允许转发这些资料。
+  if (msg.channel !== "private:123") return
+  const answer = await ctx.request("agent.run", {
+    model: "remote/vision",
+    input: msg,
+    tools: [],
+    skills: [],
+  }, signal)
+  await msg.reply(answer, { quote: true })
+})
+```
+
+`agent.run` 可以同时传 `messages` 和 `input`，后者追加在历史末尾。仅传 `messages` 的旧写法仍有效。工具轮次复用同一份已解析的附件。工具、Skill 的权限由[调用方选择](/docs/capabilities)，消息本身不能开启工具。
+
+## 选择历史存放位置
+
+`ChatInput` 接受字符串、只读 [Segment 数组](/docs/bots) 或带 `text`、可选 `segments` 的消息对象，包括 `Received` 和 `h.message(...)` 的结果。下列调用按用途选一种。
+
+```ts
+// 在工作台创建可查看、可重试的会话。浏览器插件用 api.client.chat。
+const { conversation, turn } = await ctx.client.chat.send(msg, { model, signal })
+if (turn.status === "complete") await msg.reply(turn.content)
+
+// 只使用当前插件的独立记忆。
+const memory = ctx.memory.forMessage(msg)
+const answer = await memory.generate(msg, { model, signal, maxMessages: 12 })
+
+// 已有可用的 HTTPS 地址或内嵌数据时，也可以直接传消息段。
+await ctx.chat.send([
+  h.text("描述这张图片"),
+  h.image("https://example.org/photo.jpg"),
+], { conversation, model, signal })
+```
+
+`ctx.chat.send` 和 `ctx.client.chat.send` 共用 Chat 服务。生成中发生的错误记录在 `turn.status` 和 `turn.content` 中，开始前的解析错误会拒绝调用。重试、后续对话和切换模型都可能再次发送历史附件。Chat 和插件记忆会在数据目录的 SQLite 中保存解析结果，包括内嵌数据或远程地址。远程地址过期后需重新发送。记忆摘要只读取文字摘要，原始附件不会拼进摘要提示词。
+
+示例插件 `examples/responder` 的 `/ask` 默认仅发送文字摘要。需要转发附件时，在设置中开启附件转发。切换模型或关闭转发前可用 `/reset` 清空已保存的历史。
+
+## 编写中间件和提供方
+
+直接调用模型时，从插件 SDK 导入 `userMessage`，构造标准 `Message`。
+
+```ts
+const answer = await ctx.request("model.generate", {
+  model,
+  messages: [userMessage(msg)],
+}, signal)
+```
+
+`Message.content` 保留可读文本。带有 `segments` 时，以消息段的次序和内容为准。用 `ctx.context` 在请求副本上增删消息段，宿主会在传给提供方前重新校验并计算摘要。要彻底改为文字，应替换整条消息为 `{ role: "user", content: "..." }`。
+
+```ts
+ctx.context(({ messages }) => {
+  const last = messages.at(-1)
+  if (last?.role === "user" && last.segments?.some(p => p.type === "image"))
+    last.segments.unshift(h.text("先提取图中文字。\n"))
+})
+```
+
+提供方从 `messages[i].segments` 按序读取附件的 `src`、`name` 和 `size`。内置映射把提及、表情和平台扩展段转为可读文字。平台原始事件、回复函数和用于解析附件的频道及资源引用不会交给模型。新提供方应对无法编码的附件明确报错。
+
+## 内置接口支持范围
+
+| 接口 | Pi Bot 的编码方式 |
+| --- | --- |
+| Chat Completions 和独立 OpenAI 兼容服务 | 图片、内嵌 MP3/WAV、内嵌 PDF、UTF-8 文本附件 |
+| OpenAI Responses、Azure Responses | 图片和文件，使用 `input_image` 和 `input_file` |
+| Anthropic Messages | 图片、PDF、内嵌 UTF-8 文本附件 |
+| Gemini、Vertex AI | 按媒体类型生成 `inlineData` 或 `fileData`，可包含图片、音频、视频和文件 |
+| 其他内置接口 | 通过模型库传递声明支持的内嵌图片和音频，纯文本附件转为文字 |
+
+具体模型还需支持对应输入类型、编码和地址。服务端不主动下载外部链接。需要内嵌数据的接口请让适配器返回 Base64 Data URL。Gemini 的远程资源需满足对应服务对文件地址的要求，并提供可识别的文件名或扩展名。Local Echo 仅接受文字。
+
+在 Chat 输入框底部可上传图片、音频、视频或文件，也可以粘贴图片。浏览器录音转换为单声道 WAV，上传已有音频时保留原编码。
+
+每条富消息最多 128 段、12 个附件、内嵌数据共 8 MiB，文本摘要最多 16000 字符。模型上下文中的附件地址和 Base64 字符串合计上限为 32 MiB。转成文字的 UTF-8 附件单个最多 256 KiB。超过限制时请缩短历史、裁剪记忆或新建对话。
