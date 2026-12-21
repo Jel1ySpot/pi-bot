@@ -1,4 +1,6 @@
 import { Fields } from "./fields"
+import { Market } from "./marketplace"
+import { sameSource } from "../src/market-query"
 import { Development } from "./development"
 import type { Values } from "../src/sdk"
 import { SettingsForm } from "./extensions"
@@ -24,8 +26,9 @@ import {
   Cloud,
   KeyRound,
   CodeXml,
+  Store,
 } from "lucide-react"
-import type { Manifest, PluginInfo } from "../src/sdk"
+import type { Manifest, MarketEntry, PluginInfo } from "../src/sdk"
 import { client, type State } from "./api"
 
 function Dialog({
@@ -75,12 +78,18 @@ export function Admin({
   const [dialog, setDialog] = useState<"install" | "settings" | "delete" | "development">()
   const [target, setTarget] = useState<PluginInfo>()
   const [url, setUrl] = useState("")
-  const [preview, setPreview] = useState<{ manifest: Manifest; digest: string }>()
+  const [preview, setPreview] = useState<{
+    manifest: Pick<Manifest, "name" | "id" | "version" | "description">
+    digest: string
+  }>()
+  const [market, setMarket] = useState(false)
+  const [listing, setListing] = useState<MarketEntry>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
   const [edits, setEdits] = useState<Values>({})
   function open(mode: typeof dialog, p?: PluginInfo) {
+    setListing(undefined)
     setError("")
     setNotice("")
     setEdits(p?.values ?? {})
@@ -88,6 +97,26 @@ export function Admin({
     setUrl(p?.source ?? "")
     setPreview(undefined)
     setDialog(mode)
+  }
+  function review(entry: MarketEntry, installed?: PluginInfo) {
+    if (
+      !entry.latest ||
+      (entry.status === "update"
+        ? !installed ||
+          !sameSource(installed.source, entry.source) ||
+          installed.manifest.version !== entry.installedVersion
+        : !!installed)
+    ) {
+      setError("安装状态已变化，请重新检查更新")
+      return
+    }
+    open("install", installed)
+    setListing(entry)
+    setUrl(entry.source)
+    setPreview({
+      manifest: { ...entry, version: entry.latest.version },
+      digest: entry.latest.digest,
+    })
   }
   async function run(fn: () => Promise<unknown>, success: string) {
     if (busy) return
@@ -169,7 +198,45 @@ export function Admin({
           {models ? "配置服务" : "安装插件"}
         </button>
       </div>
+      {!models && (
+        <div className="pluginViews">
+          <button
+            aria-pressed={!market}
+            onClick={() => {
+              setMarket(false)
+              open(undefined)
+            }}
+          >
+            <Plug />
+            已安装
+          </button>
+          <button
+            aria-pressed={market}
+            onClick={() => {
+              setMarket(true)
+              open(undefined)
+            }}
+          >
+            <Store />
+            插件市场
+          </button>
+        </div>
+      )}
       {!dialog && status}
+      {market && !models && (
+        <Market
+          busy={busy}
+          plugins={state.plugins}
+          review={review}
+          manage={(id) => {
+            setQuery(id)
+            setFilter("全部")
+            setSource("")
+            setMarket(false)
+            expand(id)
+          }}
+        />
+      )}
       {models && (
         <>
           <h3>可用模型</h3>
@@ -188,7 +255,7 @@ export function Admin({
           <h3>提供方插件</h3>
         </>
       )}
-      {!models && (
+      {!models && !market && (
         <div className="filters">
           <div className="segments">
             {["全部", "运行中", "已停用", "待同步", "异常"].map((name) => {
@@ -219,190 +286,194 @@ export function Admin({
           </select>
         </div>
       )}
-      <div className="registry">
-        <div className="registryHead">
-          <span>插件</span>
-          <span className="identifier">标识符</span>
-          <span className="origin">来源</span>
-          <span>状态</span>
-          <span>操作</span>
-          <span>启用</span>
-        </div>
-        {list.map((p) => {
-          const m = p.manifest
-          const Icon =
-            m.id === "chat"
-              ? MessageSquare
-              : m.id === "local"
-                ? Radio
-                : p.providers.length || m.modelProvider
-                  ? Boxes
-                  : Plug
-          const details = expanded === m.id
-          const modelNames = state.models.filter((model) =>
-            p.providers.includes(model.split("/")[0]!),
-          )
-          return (
-            <article className="card" key={m.id}>
-              <div className="registryRow">
-                <button
-                  className="identity"
-                  onClick={() => expand(details ? "" : m.id)}
-                  aria-expanded={details}
-                  title="查看插件详情"
-                >
-                  <ChevronRight />
-                  <span className="badge" data-kind={m.id}>
-                    <Icon />
-                  </span>
-                  <span className="grow">
-                    <strong>{m.name}</strong>
-                    <small>v{m.version}</small>
-                    <span className="summary">{m.description}</span>
-                  </span>
-                </button>
-                <code className="identifier" title={m.id}>
-                  {m.id}
-                </code>
-                <span className="origin">
-                  {p.development ? <CodeXml /> : p.source ? <Cloud /> : <Package />}
-                  {p.development ? "开发" : p.source ? "GitHub" : "内置"}
-                </span>
-                <span className={"health " + (p.error ? "failed" : p.running ? "running" : "")}>
-                  {label(p)}
-                </span>
-                <div className="tools">
-                  {(m.settings || p.extensions.some((e) => e.slot === "settings")) && (
-                    <button
-                      disabled={busy}
-                      title="设置"
-                      aria-label="设置"
-                      onClick={() => open("settings", p)}
-                    >
-                      <Settings2 />
-                    </button>
-                  )}
-                  {p.enabled && (
-                    <button
-                      title="重载"
-                      aria-label="重载"
-                      disabled={busy}
-                      onClick={() => run(() => client.plugins.reload(m.id), m.name + " 已重新加载")}
-                    >
-                      <RefreshCw />
-                    </button>
-                  )}
-                  {(p.source || p.development) && (
-                    <>
-                      {p.development ? (
-                        <button
-                          title="开发令牌"
-                          aria-label="开发令牌"
-                          disabled={busy}
-                          onClick={() => open("development", p)}
-                        >
-                          <KeyRound />
-                        </button>
-                      ) : (
-                        <button
-                          title="更新"
-                          aria-label="更新"
-                          disabled={busy}
-                          onClick={() => open("install", p)}
-                        >
-                          <ArrowUpCircle />
-                        </button>
-                      )}
-                      <button
-                        title="卸载"
-                        aria-label="卸载"
-                        disabled={busy}
-                        onClick={() => open("delete", p)}
-                      >
-                        <Trash2 />
-                      </button>
-                    </>
-                  )}
-                </div>
-                <button
-                  role="switch"
-                  aria-label={m.name}
-                  aria-checked={p.enabled}
-                  disabled={busy || !!(p.development && !p.development.updatedAt)}
-                  onClick={() =>
-                    run(
-                      () => client.plugins[p.enabled ? "disable" : "enable"](m.id),
-                      p.enabled ? "已停用 " + m.name : "已启用 " + m.name,
-                    )
-                  }
-                >
-                  <span />
-                </button>
-              </div>
-              {p.error && <p role="alert">{p.error}</p>}
-              {details && (
-                <dl>
-                  <dt>插件 ID</dt>
-                  <dd>
-                    {m.id} · API v{m.api} · {p.development ? "开发" : (p.source ?? "内置")}
-                  </dd>
-                  {p.development && (
-                    <>
-                      <dt>开发同步</dt>
-                      <dd>
-                        {p.development.authorized ? "令牌有效" : "令牌已撤销"} ·{" "}
-                        {p.development.updatedAt
-                          ? "上次同步 " + new Date(p.development.updatedAt).toLocaleString()
-                          : "等待首次同步"}
-                      </dd>
-                    </>
-                  )}
-                  <dt>说明</dt>
-                  <dd>{m.description}</dd>
-                  {!!modelNames.length && (
-                    <>
-                      <dt>模型</dt>
-                      <dd>{modelNames.join("、")}</dd>
-                    </>
-                  )}
-                  {!!p.bots.length && (
-                    <>
-                      <dt>机器人</dt>
-                      <dd>{p.bots.join("、")}</dd>
-                    </>
-                  )}
-                  {!!p.extensions.length && (
-                    <>
-                      <dt>扩展</dt>
-                      <dd>{p.extensions.map((e) => e.title + " (" + e.slot + ")").join("、")}</dd>
-                    </>
-                  )}
-                  {m.files["plugin.js"] && (
-                    <>
-                      <dt>SHA-256</dt>
-                      <dd>{m.files["plugin.js"]}</dd>
-                    </>
-                  )}
-                </dl>
-              )}
-            </article>
-          )
-        })}
-        {!list.length && (
-          <div className="empty">
-            没有匹配的插件
-            <button
-              onClick={() => {
-                setQuery("")
-                setSource("")
-                setFilter("全部")
-              }}
-            >
-              重置筛选
-            </button>
+      {(models || !market) && (
+        <div className="registry">
+          <div className="registryHead">
+            <span>插件</span>
+            <span className="identifier">标识符</span>
+            <span className="origin">来源</span>
+            <span>状态</span>
+            <span>操作</span>
+            <span>启用</span>
           </div>
-        )}
-      </div>
+          {list.map((p) => {
+            const m = p.manifest
+            const Icon =
+              m.id === "chat"
+                ? MessageSquare
+                : m.id === "local"
+                  ? Radio
+                  : p.providers.length || m.modelProvider
+                    ? Boxes
+                    : Plug
+            const details = expanded === m.id
+            const modelNames = state.models.filter((model) =>
+              p.providers.includes(model.split("/")[0]!),
+            )
+            return (
+              <article className="card" key={m.id}>
+                <div className="registryRow">
+                  <button
+                    className="identity"
+                    onClick={() => expand(details ? "" : m.id)}
+                    aria-expanded={details}
+                    title="查看插件详情"
+                  >
+                    <ChevronRight />
+                    <span className="badge" data-kind={m.id}>
+                      <Icon />
+                    </span>
+                    <span className="grow">
+                      <strong>{m.name}</strong>
+                      <small>v{m.version}</small>
+                      <span className="summary">{m.description}</span>
+                    </span>
+                  </button>
+                  <code className="identifier" title={m.id}>
+                    {m.id}
+                  </code>
+                  <span className="origin">
+                    {p.development ? <CodeXml /> : p.source ? <Cloud /> : <Package />}
+                    {p.development ? "开发" : p.source ? "GitHub" : "内置"}
+                  </span>
+                  <span className={"health " + (p.error ? "failed" : p.running ? "running" : "")}>
+                    {label(p)}
+                  </span>
+                  <div className="tools">
+                    {(m.settings || p.extensions.some((e) => e.slot === "settings")) && (
+                      <button
+                        disabled={busy}
+                        title="设置"
+                        aria-label="设置"
+                        onClick={() => open("settings", p)}
+                      >
+                        <Settings2 />
+                      </button>
+                    )}
+                    {p.enabled && (
+                      <button
+                        title="重载"
+                        aria-label="重载"
+                        disabled={busy}
+                        onClick={() =>
+                          run(() => client.plugins.reload(m.id), m.name + " 已重新加载")
+                        }
+                      >
+                        <RefreshCw />
+                      </button>
+                    )}
+                    {(p.source || p.development) && (
+                      <>
+                        {p.development ? (
+                          <button
+                            title="开发令牌"
+                            aria-label="开发令牌"
+                            disabled={busy}
+                            onClick={() => open("development", p)}
+                          >
+                            <KeyRound />
+                          </button>
+                        ) : (
+                          <button
+                            title="更新"
+                            aria-label="更新"
+                            disabled={busy}
+                            onClick={() => open("install", p)}
+                          >
+                            <ArrowUpCircle />
+                          </button>
+                        )}
+                        <button
+                          title="卸载"
+                          aria-label="卸载"
+                          disabled={busy}
+                          onClick={() => open("delete", p)}
+                        >
+                          <Trash2 />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <button
+                    role="switch"
+                    aria-label={m.name}
+                    aria-checked={p.enabled}
+                    disabled={busy || !!(p.development && !p.development.updatedAt)}
+                    onClick={() =>
+                      run(
+                        () => client.plugins[p.enabled ? "disable" : "enable"](m.id),
+                        p.enabled ? "已停用 " + m.name : "已启用 " + m.name,
+                      )
+                    }
+                  >
+                    <span />
+                  </button>
+                </div>
+                {p.error && <p role="alert">{p.error}</p>}
+                {details && (
+                  <dl>
+                    <dt>插件 ID</dt>
+                    <dd>
+                      {m.id} · API v{m.api} · {p.development ? "开发" : (p.source ?? "内置")}
+                    </dd>
+                    {p.development && (
+                      <>
+                        <dt>开发同步</dt>
+                        <dd>
+                          {p.development.authorized ? "令牌有效" : "令牌已撤销"} ·{" "}
+                          {p.development.updatedAt
+                            ? "上次同步 " + new Date(p.development.updatedAt).toLocaleString()
+                            : "等待首次同步"}
+                        </dd>
+                      </>
+                    )}
+                    <dt>说明</dt>
+                    <dd>{m.description}</dd>
+                    {!!modelNames.length && (
+                      <>
+                        <dt>模型</dt>
+                        <dd>{modelNames.join("、")}</dd>
+                      </>
+                    )}
+                    {!!p.bots.length && (
+                      <>
+                        <dt>机器人</dt>
+                        <dd>{p.bots.join("、")}</dd>
+                      </>
+                    )}
+                    {!!p.extensions.length && (
+                      <>
+                        <dt>扩展</dt>
+                        <dd>{p.extensions.map((e) => e.title + " (" + e.slot + ")").join("、")}</dd>
+                      </>
+                    )}
+                    {m.files["plugin.js"] && (
+                      <>
+                        <dt>SHA-256</dt>
+                        <dd>{m.files["plugin.js"]}</dd>
+                      </>
+                    )}
+                  </dl>
+                )}
+              </article>
+            )
+          })}
+          {!list.length && (
+            <div className="empty">
+              没有匹配的插件
+              <button
+                onClick={() => {
+                  setQuery("")
+                  setSource("")
+                  setFilter("全部")
+                }}
+              >
+                重置筛选
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {dialog && (
         <Dialog
           close={() => {
@@ -420,7 +491,7 @@ export function Admin({
                 : target!.manifest.name
           }
         >
-          {!target && (
+          {!target && !listing && (
             <div className="segments installModes">
               <button
                 type="button"
@@ -461,6 +532,16 @@ export function Admin({
                   )
                 if (dialog === "delete" && id) run(() => client.plugins.uninstall(id), "已卸载插件")
                 if (dialog === "install") {
+                  if (listing && target) {
+                    const current = state.plugins.find((p) => p.manifest.id === listing.id)
+                    if (
+                      current?.settingsRevision !== target.settingsRevision ||
+                      current.source !== target.source
+                    ) {
+                      setError("插件已变化，请关闭窗口并重新检查更新")
+                      return
+                    }
+                  }
                   if (!preview)
                     run(async () => {
                       setPreview(await client.plugins.preview(url))
@@ -500,6 +581,7 @@ export function Admin({
                     <input
                       type="url"
                       placeholder="https://raw.githubusercontent.com/…/manifest.json"
+                      readOnly={!!listing}
                       value={url}
                       onChange={(e) => {
                         setPreview(undefined)
@@ -511,12 +593,22 @@ export function Admin({
                   {preview && (
                     <div className="preview">
                       <strong>
-                        {preview.manifest.name} · {preview.manifest.version}
+                        {preview.manifest.name} · {target && "v" + target.manifest.version + " → "}v
+                        {preview.manifest.version}
                       </strong>
                       <p>
                         {preview.manifest.id} · {preview.manifest.description}
                       </p>
                       <small>SHA-256 · {preview.digest}</small>
+                      {listing && (
+                        <p>
+                          {target?.enabled
+                            ? "更新后会立即重载运行中的插件。"
+                            : target
+                              ? "更新后插件保持停用。"
+                              : "安装后默认停用，可在已安装列表中启用。"}
+                        </p>
+                      )}
                     </div>
                   )}
                   <p className="warning">
