@@ -11,6 +11,7 @@
     "bots",
     "models",
     "memory",
+    "capabilities",
     "---模块化---",
     "settings",
     "lifecycle",

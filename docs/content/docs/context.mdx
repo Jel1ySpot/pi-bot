@@ -39,6 +39,12 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | `bot.message` | emit | Received | void |
 | `bot.send` | request | Outgoing | void |
 | `model.generate` | request | ModelRequest | string |
+| `agent.run` | request | ModelRequest | string |
+| `model.step` | request | StepRequest | StepResult |
+| `context.prepare` | request | ContextDraft | Message[] |
+| `skill.read` | request | id | string |
+| `tool.call` | request | id、arguments、可选 revision 和 callId | ToolResult |
+| `tool.started` / `tool.finished` | emit | id、callId，结束时附 isError | void |
 | `chat.send` | request | ModelRequest 加 conversation | string |
 | `settings.changed` | emit | id、operation、revision | void |
 
@@ -46,6 +52,9 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 type Message = {role: "system" | "user" | "assistant"; content: string}
 type ModelRequest = {
   model: string
+  conversation?: string
+  skills?: string[]
+  tools?: string[]
   messages: Message[]
   options?: Record<string, unknown>
   delta?: (text: string) => void
@@ -63,7 +72,8 @@ type Received = Incoming & {
 ## 注册接口
 
 - `models(): string[]` 给出当前可用的完整模型 ID。
-- `provider(name, models, generate)` 注册一组短模型名，处理器接收完整 ID。
+- `provider(name, models, generate, step?)` 注册一组短模型名，处理器接收完整 ID。step 为可选的原生工具调用处理器。
+- `skill(info, read)`、`tool(definition, execute)` 和 `context(transform, priority?)` 见[技能、工具与上下文](/docs/capabilities)。
 - `bot(id, send)` 返回 `(message: Omit<Incoming, "bot">) => Promise<void>`。发送函数接收 Outgoing 和 Meta。
 - `ui({ id, title, slot })` 声明[浏览器挂载点](/docs/webui)。同插件内 ID 唯一。
 - `action(name, (body, signal) => result)` 注册浏览器操作，超时 30 秒。参数和返回值应可 JSON 序列化。

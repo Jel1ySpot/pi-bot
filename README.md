@@ -16,6 +16,12 @@ bun docs/serve.ts
 
 **信任边界**。仅监听 IPv4 回环地址，无多用户认证。请勿直接对公网开放。插件代码和宿主拥有相同的文件、网络及插件管理权限。清单摘要和文件校验不能代替代码审查。密钥在 SQLite 中明文保存，请限制数据目录权限，停机后整体备份。每个目录同时只能由一个实例使用。
 
+## Skill 和 MCP
+
+「设置 → Skills」可填写内联指令，也可以使用 `<data_path>/storage/skills/<name>/SKILL.md`。MCP 支持 stdio 和 Streamable HTTP，默认停用。在「设置 → MCP」添加可信服务后从插件页启用。stdio 命令会以当前用户权限运行。
+
+在「设置 → Chat」和「设置 → Agent」分别选择要使用的技能及工具，两组默认都为空。每次请求可用 `skills` 和 `tools` 覆盖，传空数组即可关闭。模型可自动调用选中的工具，结果会发送给模型。详见[能力选择与上下文注入](docs/content/docs/capabilities.mdx)。
+
 ## 从源码开发
 
 ```bash

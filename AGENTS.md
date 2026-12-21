@@ -24,6 +24,13 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/chat.ts` 统一持久化会话、限制单会话并发、处理停止与重试。发送经 `chat.send` → 内置 Chat 插件 → `model.generate`。中间件可修改请求和结果。流式回调只传增量，最终返回完整文本。仅完成的消息进入后续上下文。
 - `src/builtins.ts` 提供默认 Chat、本地回显和独立 OpenAI 兼容服务。`src/providers.ts` 与 `src/discovery.ts` 负责模型目录、自定义服务、模型发现和高级参数。模型 ID 按首个斜线拆分为 `provider/modelname`，提供方 ID 全局唯一。新增格式检查模型库的 KnownApi 覆盖和离线测试。
 
+## Skill、工具与上下文
+
+- `src/capabilities.ts` 在作用域中注册 `ctx.skill` 和 `ctx.tool`，目录只包含就绪插件的元数据。完整 ID 为 `插件 ID/本地 ID`。通过 `client.capabilities()` 发现，执行通过 `skill.read` 和 `tool.call`。工具参数经 JSON Schema 校验。工具调用时校验运行版本，阻止重载后的工具接手旧调用。
+- `src/skills.ts` 提供内联指令和 `storage/skills/<name>/SKILL.md` 加载。`src/mcp.ts` 通过 stdio 或 Streamable HTTP 将 MCP 工具映射为 `mcp/<服务>/<工具>`。两者都不导入 Chat 或 Agent，也不决定模型能使用哪些能力。stdio 进程与宿主同权限。
+- `src/consumer.ts` 为 Chat 和 Agent 分别注册选择项。调用方通过 `skills` 和 `tools` 指定完整 ID，缺省继承当前消费者的默认值，空数组显式关闭。两者初始为空。直接请求 `model.generate` 不继承任何消费者偏好。Skill 只提供指令，无法隐式授予工具权限。
+- 普通 `model.generate` 中间件之后，优先级 -10000 的处理器复制消息、按需加载指令并请求 `context.prepare`。使用 `ctx.context(transform, priority)` 修改副本，不将临时系统消息写回历史。优先级 -20000 的 `src/agent.ts` 中间件仅在选中工具时调用 `model.step`，校验别名与次数，再依次请求 `tool.call`。提供方只负责协议映射与保留上一轮原生状态。新增能力时覆盖 `tests/capabilities.test.ts` 的隔离、取消、热重载和多轮测试。
+
 ## 插件生命周期与数据
 
 - `src/packages.ts` 校验 GitHub Raw HTTPS 清单、文件路径、大小和 SHA-256。每个目录只有 `manifest.json`、单个 `plugin.js` 和可选 `assets/`。预览后绑定清单摘要，安装默认停用。插件与宿主同权限，只加载可信代码。

@@ -270,7 +270,7 @@ function Choices({
           {status}
         </button>
       </div>
-      {field.description&&<small>{field.description}</small>}
+      {field.description && <small>{field.description}</small>}
       <div className="chips">
         {selected.map((item, i) => (
           <button

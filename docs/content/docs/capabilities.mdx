@@ -1,0 +1,103 @@
+---
+title: Skill、MCP 与工具调用
+description: 让 Chat、Agent 和其他调用方独立选择技能与工具，按请求修改上下文。
+---
+
+## 能力由调用方选择
+
+`ctx.skill` 提供可按需读取的指令，`ctx.tool` 提供可执行工具。Chat、Agent 或你自己的插件可以从 `await ctx.client.capabilities()` 获取目录。目录含技能说明和工具参数结构，不含执行函数或技能正文。MCP 仅负责把远端工具注册到这个目录。
+
+| 调用入口 | 省略 skills 或 tools 时 |
+| --- | --- |
+| `client.chat.send`、`client.chat.retry`、`chat.send` | 使用 Chat 插件的对应默认值 |
+| `ctx.request("agent.run", …)` | 使用 Agent 插件的对应默认值 |
+| `ctx.request("model.generate", …)`、`memory.generate` | 对应能力为空 |
+
+两个插件的默认值都为空。每次调用可分别指定 `skills` 和 `tools`，传 `[]` 表示本次关闭该类能力。模型只能看到所选工具的定义。Skill 中提到工具名不会授予调用权限。
+
+```ts
+import type { Context } from "../../src/sdk"
+
+async function answer(ctx: Context, text: string, signal: AbortSignal) {
+  const { skills, tools } = await ctx.client.capabilities()
+  return ctx.request("agent.run", {
+    model: "office/my-model",
+    messages: [{ role: "user", content: text }],
+    skills: skills.filter(s => s.id === "skills/summary").map(s => s.id),
+    tools: tools.filter(t => t.id === "mcp/catalog/lookup").map(t => t.id),
+  }, signal)
+}
+```
+
+如果某项是业务必需，可以直接传固定 ID。能力不可用时请求会失败。调用 `client.chat.send(text, { skills: [], tools: [] })` 可发起纯文本对话。聊天返回的 turn 需要检查 status。
+
+## 配置 Skill
+
+在「设置 → Skills」添加内联指令，或将文件保存为 `<data_path>/storage/skills/summary/SKILL.md`。额外目录使用 WSL 的绝对路径或相对插件存储目录的路径。每个根目录下按子目录发现文件，新增目录后重载 Skills。
+
+```md
+---
+name: summary
+description: 把长文归纳为三个要点
+---
+
+用三个简短的要点总结材料。对原文未说明的内容标注不确定性。
+```
+
+名称与目录名一致，由小写字母、数字及分隔用的单个连字符组成。目录里的名称必须唯一。选中 `skills/summary` 时，正文作为当次请求的系统消息插入。该插件只读取指令，不执行目录中的脚本。格式参考 [Agent Skills 规范](https://agentskills.io/specification)。
+
+第三方插件也可以提供技能。
+
+```ts
+ctx.skill({ id: "style", description: "写作风格" }, () => "使用短句，并保留原文数据。")
+```
+
+## 配置 MCP
+
+1. 在「设置 → MCP」添加服务。服务 ID 如 `catalog`。HTTP 使用 Streamable HTTP 地址和可选 Bearer Token。允许 HTTPS 或本机 HTTP。stdio 填可执行程序及逐项参数，工作目录为 `<data_path>/storage/mcp`。环境变量使用字符串到字符串的 JSON 对象。
+2. 建议在允许注册的工具里只填写需要的名称。留空会发现全部工具。保存后在插件页启用 MCP。每次启动会建立连接并读取目录。远端工具发生变化时重载 MCP。
+3. 在「设置 → Chat」或「设置 → Agent」分别勾选 Skill 和工具，保存。MCP 工具 ID 为 `mcp/<服务 ID>/<工具名>`。也可以按请求覆盖。选择支持原生工具调用的对话模型。回显模型只用于文本测试。
+4. 关闭 MCP 时，注册项自动移除，连接和本地子进程随作用域关闭。已选择的 ID 不会被替换成其他服务。如果暂时不使用，可先清空选择。
+
+只连接可信服务。stdio 程序与宿主使用相同操作系统权限。请勿将凭证写在参数、URL 或指令中。模型可根据输入决定是否调用已选工具，工具输出会发送给当前模型。涉及写入、转账等有副作用的工具，应由业务插件在 `tool.call` 中间件中校验并实现确认策略。选择列表限制本次模型可见的工具，可信服务端插件仍可主动调用已注册的其他工具。
+
+## 注册自己的工具
+
+```ts
+ctx.tool({
+  id: "double",
+  description: "计算两倍数",
+  inputSchema: {
+    type: "object",
+    properties: { n: { type: "number" } },
+    required: ["n"],
+    additionalProperties: false,
+  },
+}, ({ n }, { signal }) => {
+  signal.throwIfAborted()
+  return { text: String(Number(n) * 2) }
+})
+```
+
+若插件 ID 是 `demo`，调用 `ctx.request("tool.call", {id: "demo/double", arguments: {n: 4}}, signal)` 即可直接得到结果。工具参数经过 JSON Schema 校验。结果格式为 `{ text, isError?, details? }`。内置 Agent 向模型传递文本和错误标志。
+
+## 修改或注入上下文
+
+```ts
+ctx.context((draft) => {
+  if (draft.origin !== "chat") return
+  draft.messages.unshift({ role: "system", content: "按团队写作指南回答。" })
+}, 20)
+
+ctx.context(({ messages }) => {
+  return ctx.memory.window(messages, { maxMessages: 36, maxChars: 32000 })
+}, 10)
+```
+
+每次生成先复制消息，插入所选技能，再分发 `context.prepare`。回调可以异步修改副本或返回消息数组，优先级越高越先执行。draft 包含 origin、conversation、model、messages、skills 和 tools。修改不会回写原会话。要更改能力选择，请在发起请求时设置，或使用普通优先级的 `model.generate` 中间件。上下文处理只调整消息。
+
+## 工具循环与扩展
+
+实现参考 [早期 pi-agent 的工具类型](https://github.com/badlogic/pi-mono/blob/v0.35.0/packages/agent/src/types.ts)和[执行循环](https://github.com/badlogic/pi-mono/blob/v0.35.0/packages/agent/src/agent-loop.ts)。选择工具后，Agent 中间件通过 `model.step` 请求模型单步结果，检查工具名和调用 ID，顺序执行 `tool.call`，再将结果送入下一步。默认最多 8 次工具调用。每次调用有 `tool.started` 与 `tool.finished` 通知。重载后的新工具不能接手旧请求。
+
+支持工具的提供方在 `ctx.provider(name, models, generate, step)` 第四个参数实现单步处理器。`StepRequest.definitions` 包含本轮工具的模型别名与参数结构。首次没有 previous。后续通过 `previous.state` 取回上轮提供方状态，通过 `previous.results` 读取调用结果。返回 `{text, calls, state?}`，空 calls 表示完成。只支持文本的提供方可省略 step。完整类型见 `src/sdk.ts`。

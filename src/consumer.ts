@@ -3,7 +3,7 @@ import { defineSettings, type Context, type ModelRequest, type Selection } from 
 const defaults = defineSettings({
   skills: {
     label: "默认 Skill",
-    description:"只注入勾选的技能正文，留空不加载。",
+    description: "只注入勾选的技能正文，留空不加载。",
     type: "array",
     items: { label: "Skill ID", required: true },
     max: 64,
@@ -11,7 +11,7 @@ const defaults = defineSettings({
   },
   tools: {
     label: "允许调用的工具（含 MCP）",
-    description:"所选工具可由模型自动调用，结果会发送给模型。留空关闭工具。",
+    description: "所选工具可由模型自动调用，结果会发送给模型。留空关闭工具。",
     type: "array",
     items: { label: "工具 ID", required: true },
     max: 64,

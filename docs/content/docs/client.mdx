@@ -29,6 +29,7 @@ export async function ask(client: Client, text: string) {
 | --- | --- |
 | `state()` | 一次读取模型、插件、会话列表和应用设置 |
 | `models()` | 已就绪的完整模型 ID 列表 |
+| `capabilities()` | [Skill 和工具目录](/docs/capabilities)，含完整 ID、来源、版本、说明及工具参数结构 |
 | `plugins` | 提供[插件管理器](/docs/manager)的全部方法，包括异步 `list()` |
 | `settings` | [列出、读取、更新和重置](/docs/settings)应用及插件配置 |
 | `call<T>(pluginId, action, payload?)` | 调用已运行插件通过 `ctx.action` 注册的操作，超时 30 秒 |
