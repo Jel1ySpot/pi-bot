@@ -13,7 +13,8 @@ import {
   MessagesSquare,
   Unplug,
 } from "lucide-react"
-import type { Address, BotContact, Client } from "../src/sdk"
+import { h, type Address, type BotContact, type Client, type BotStatus } from "../src/sdk"
+import { Tools, Content, type Draft } from "./segments"
 import type { Overview, Room, Line } from "../src/inbox"
 type Topic = Address & { title?: string; kind?: BotContact["kind"] }
 type Entry = Topic & Partial<Omit<Room, keyof Address>>
@@ -40,7 +41,7 @@ export function Inbox({ client, plugin }: { client: Client; plugin: string }) {
   const [contacts, update] = useState<BotContact[]>([])
   const [warning, warn] = useState("")
   const [loading, load] = useState(false)
-  const drafts = useRef(new Map<string, string>())
+  const drafts = useRef(new Map<string, Draft>())
   useEffect(() => {
     let closed = false,
       timer: ReturnType<typeof setTimeout>,
@@ -233,6 +234,7 @@ export function Inbox({ client, plugin }: { client: Client; plugin: string }) {
               call={call}
               room={current}
               online={available}
+              status={info}
               close={() => select()}
               drafts={drafts.current}
             />
@@ -253,6 +255,7 @@ function Conversation({
   room,
   call,
   online,
+  status,
   close,
   drafts,
 }: {
@@ -260,12 +263,15 @@ function Conversation({
   call: Call
   online: boolean
   close: () => void
-  drafts: Map<string, string>
+  status?: BotStatus
+  drafts: Map<string, Draft>
 }) {
   const { bot, channel, thread, last } = room
   const address = { bot, channel, thread: thread || undefined }
   const id = key(room)
-  const [text, change] = useState(drafts.get(id) ?? "")
+  const [draft, change] = useState<Draft>(drafts.get(id) ?? { text: "", parts: [] })
+  const { text, parts } = draft
+  const [working, work] = useState(false)
   const [rows, lines] = useState<Line[]>([])
   const [error, fail] = useState("")
   const [quote, reply] = useState<Line>()
@@ -277,9 +283,9 @@ function Conversation({
     editor = useRef<HTMLTextAreaElement>(null)
   const prior = useRef(0)
   const anchor = useRef<number | undefined>(undefined)
-  function edit(value: string) {
+  function edit(value: Draft) {
     change(value)
-    if (value) drafts.set(id, value)
+    if (value.text || value.parts.length) drafts.set(id, value)
     else drafts.delete(id)
   }
   useEffect(() => {
@@ -310,12 +316,13 @@ function Conversation({
     } else if (stick.current) log.current.scrollTop = log.current.scrollHeight
   }, [rows])
   async function send() {
-    if (busy || !online || !text.trim()) return
+    if (busy || working || !online || (!text.trim() && !parts.length)) return
     lock(true)
     fail("")
     try {
-      await call("send", { ...address, text, quote: quote?.id })
-      if (drafts.get(id) === text) edit("")
+      const body = parts.length ? h.message([...parts, ...(text ? [h.text(text)] : [])]) : { text }
+      await call("send", { ...address, ...body, quote: quote?.id })
+      if (drafts.get(id) === draft) edit({ text: "", parts: [] })
       reply(undefined)
       stick.current = true
       refresh((n) => n + 1)
@@ -402,7 +409,7 @@ function Conversation({
                     {rows.find((m) => m.id === r.quote)?.text ?? "引用 #" + r.quote}
                   </div>
                 )}
-                {r.text}
+                <Content row={r} call={call} address={address} />
               </div>
               {r.id && (
                 <button
@@ -431,12 +438,23 @@ function Conversation({
             </button>
           </div>
         )}
+        <Tools
+          status={status}
+          call={call}
+          address={address}
+          draft={draft}
+          edit={edit}
+          disabled={busy || working}
+          working={work}
+          fail={fail}
+          editor={editor}
+        />
         <textarea
           ref={editor}
-          disabled={busy}
+          disabled={busy || working}
           maxLength={16000}
           value={text}
-          onChange={(e) => edit(e.target.value)}
+          onChange={(e) => edit({ text: e.target.value, parts })}
           placeholder={online ? "输入消息…" : "适配器离线，暂时无法发送"}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -447,7 +465,11 @@ function Conversation({
         />
         <div className="line">
           <small>Enter 发送 · Shift + Enter 换行</small>
-          <button className="primary" onClick={send} disabled={!text.trim() || busy || !online}>
+          <button
+            className="primary"
+            onClick={send}
+            disabled={(!text.trim() && !parts.length) || busy || working || !online}
+          >
             <SendHorizontal />
             {busy ? "发送中" : "发送"}
           </button>

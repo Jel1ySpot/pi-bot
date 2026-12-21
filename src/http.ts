@@ -67,7 +67,7 @@ export async function handleApi(client: Client, route: string, req: Request) {
   }
   if (req.headers.get("content-type") !== "application/json") throw Error("无效请求")
   const data = await req.bytes()
-  if (data.length > 512 * 1024) throw Error("请求过大")
+  if (data.length > (route === "action" ? 12 * 1024 * 1024 : 512 * 1024)) throw Error("请求过大")
   const b = JSON.parse(new TextDecoder().decode(data)) as Record<string, any>
   if (
     (route === "install" || route === "update") &&

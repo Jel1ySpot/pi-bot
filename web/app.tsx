@@ -506,6 +506,15 @@ function App() {
                           <Markdown
                             remarkPlugins={[gfm]}
                             components={{
+                              img: ({ src, alt }) =>
+                                typeof src === "string" &&
+                                src.startsWith("/") &&
+                                !src.startsWith("//") &&
+                                new URL(src, location.href).origin === location.origin ? (
+                                  <img src={src} alt={alt} />
+                                ) : (
+                                  <span>{alt}</span>
+                                ),
                               a: (props) => <a {...props} rel="noreferrer" target="_blank" />,
                             }}
                           >

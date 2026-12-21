@@ -1,0 +1,246 @@
+.ibRichTools,
+.ibParts,
+.ibParts > div,
+.ibRichTools > label,
+.ibRichTools form,
+.ibParts label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ibRichTools {
+  position: relative;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin: -4px 0 2px;
+}
+.ibRichTools > label,
+.ibRichTools > button,
+.ibPopup button,
+.ibParts button {
+  margin: 0;
+  padding: 6px;
+  cursor: pointer;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ibRichTools > label:hover,
+.ibRichTools > button[aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--selected);
+}
+.ibRichTools svg,
+.ibParts svg,
+.ibMedia svg {
+  height: 17px;
+  width: 17px;
+  stroke-width: 1.8;
+}
+.ibRichTools input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ibRichTools > label:focus-within {
+  outline: 2px solid var(--blue);
+}
+.ibPopup {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 3;
+  width: min(370px, 100%);
+  max-height: min(43dvh, 370px);
+  overflow: auto;
+  padding: 14px 36px 14px 14px;
+  background: var(--bg);
+  box-shadow: 0 8px 35px #182b5226;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.ibDismiss {
+  position: absolute;
+  right: 5px;
+  top: 6px;
+}
+.ibPopup input,
+.ibPopup select,
+.ibPopup textarea {
+  border: 1px solid var(--line);
+  padding: 7px;
+  border-radius: 7px;
+  background: var(--side);
+  color: var(--fg);
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+}
+.ibPopup form > button {
+  white-space: nowrap;
+}
+.ibPopup .ibFields {
+  display: grid;
+  gap: 9px;
+  font-size: 13px;
+}
+.ibFields label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.ibFields .primary {
+  justify-self: end;
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 0 0 3px var(--bg);
+}
+.ibMembers {
+  display: grid;
+  gap: 3px;
+  margin-top: 6px;
+}
+.ibMembers button {
+  justify-content: space-between;
+  text-align: left;
+}
+.ibFaces {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
+  margin-bottom: 8px;
+}
+.ibFaces button {
+  flex-direction: column;
+  gap: 2px;
+  font-size: 20px;
+  padding: 4px;
+}
+.ibFaces small {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ibFace,
+.ibFaces button {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+.ibParts {
+  gap: 5px;
+  overflow-x: auto;
+  padding: 3px 0;
+}
+.ibParts > div {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 3px 3px 3px 7px;
+  flex: none;
+  max-width: 100%;
+  font-size: 12px;
+}
+.ibParts img {
+  height: 42px;
+  width: 50px;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.ibParts span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 185px;
+}
+.ibParts audio {
+  height: 36px;
+  width: 175px;
+}
+.ibParts label {
+  white-space: nowrap;
+}
+.ibParts button {
+  padding: 3px;
+}
+.ibMention {
+  color: var(--blue);
+  font-weight: 550;
+  margin-right: 3px;
+}
+.ibFace {
+  font-size: 1.35em;
+  vertical-align: middle;
+}
+.ibMedia {
+  display: block;
+  max-width: 100%;
+  margin: 3px 0;
+  overflow: hidden;
+}
+.ibMedia img,
+.ibMedia video {
+  display: block;
+  width: auto;
+  max-width: min(100%, 345px);
+  max-height: 285px;
+  border-radius: 9px;
+  object-fit: contain;
+}
+.ibMedia audio {
+  display: block;
+  max-width: 100%;
+  width: 260px;
+  height: 38px;
+}
+.ibMedia small {
+  display: block;
+}
+.ibMedia a,
+.ibCard a {
+  color: var(--blue);
+}
+.ibMedia button {
+  opacity: 1;
+  color: var(--fg);
+  background: var(--side);
+  padding: 8px 10px;
+  max-width: 100%;
+  text-align: left;
+}
+.ibCard {
+  max-width: 450px;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.ibCard summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.ibCard > div {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.ibLog .ibMessage > div {
+  min-width: 0;
+}
+.ibLog .ibMessage > div > .ibBubble {
+  overflow-wrap: anywhere;
+}
+.ibCompose > textarea {
+  min-height: 46px;
+}
+@container (max-width:420px) {
+  .ibRichTools > label,
+  .ibRichTools > button {
+    padding: 5px;
+  }
+  .ibCompose {
+    padding: 9px;
+  }
+  .ibPopup {
+    padding-left: 9px;
+  }
+  .ibMedia audio {
+    width: 175px;
+  }
+}

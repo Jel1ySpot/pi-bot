@@ -61,7 +61,7 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
             "Referrer-Policy": "no-referrer",
             "Cache-Control": "no-store",
             "Content-Security-Policy":
-              "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+              "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' data: blob: https:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
           }
           const asset = url.pathname.match(/^\/plugin\/([\w-]+)\/([\w-]+)\/(.+)$/)
           if (asset) {

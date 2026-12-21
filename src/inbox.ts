@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { check, identifier } from "./packages"
 import type { Builtin } from "./runtime"
 import type { Address, BotStatus, Incoming, Outgoing } from "./sdk"
+import { isMedia, message, type Segment } from "./segments"
 
 export type Room = Address & {
   title?: string
@@ -12,6 +13,7 @@ export type Room = Address & {
   unread: number
 }
 export type Line = {
+  segments?: (Segment & { inline?: boolean })[]
   seq: number
   id?: string
   author: string
@@ -47,9 +49,9 @@ export const inbox: Builtin = {
     api: 1,
     id: "bot-inbox",
     name: "消息中心",
-    description: "通过已启用的 Bot 适配器直接收发消息，在本地保存最近的文字记录。",
+    description: "通过 Bot 适配器收发图文、语音、文件和提及，在本地保留近期会话。",
     files: {},
-    version: "1.0.0",
+    version: "1.1.0",
   },
   enabled: true,
   plugin: {
@@ -59,6 +61,7 @@ export const inbox: Builtin = {
       db.exec("PRAGMA busy_timeout=2000")
       db.exec(`
       PRAGMA journal_mode=WAL;
+      PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS messages (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,bot TEXT,channel TEXT,thread TEXT,
         id TEXT,author TEXT,text TEXT,sent INTEGER,quote TEXT,time INTEGER,title TEXT,unread INTEGER,
@@ -66,7 +69,14 @@ export const inbox: Builtin = {
       );
       CREATE INDEX IF NOT EXISTS by_room ON messages(bot,channel,thread,seq);
       CREATE INDEX IF NOT EXISTS by_bot ON messages(bot,seq);
+      CREATE TABLE IF NOT EXISTS media (
+        seq INTEGER REFERENCES messages(seq) ON DELETE CASCADE,
+        position INTEGER, src TEXT NOT NULL, bytes INTEGER NOT NULL,
+        PRIMARY KEY(seq, position)
+      );
     `)
+      if (!db.query("SELECT 1 FROM pragma_table_info('messages') WHERE name='segments'").get())
+        db.exec("ALTER TABLE messages ADD COLUMN segments TEXT")
       let version = crypto.randomUUID()
       const write = db.transaction((m: Incoming | (Outgoing & { id?: string }), sent: boolean) => {
         const changed = db
@@ -86,6 +96,22 @@ export const inbox: Builtin = {
             +!sent,
           )
         if (!changed.changes) return
+        if (m.segments) {
+          const seq = changed.lastInsertRowid
+          let added = false
+          const parts = m.segments.map((part, position) => {
+            if (!isMedia(part) || !part.src?.startsWith("data:")) return part
+            const { src, ...info } = part
+            db.query("INSERT INTO media VALUES(?,?,?,?)").run(seq, position, src, src.length)
+            added = true
+            return { ...info, inline: true }
+          })
+          db.query("UPDATE messages SET segments=? WHERE seq=?").run(JSON.stringify(parts), seq)
+          if (added)
+            db.exec(`DELETE FROM media WHERE rowid IN (
+            SELECT rowid FROM (SELECT rowid,sum(bytes) OVER (ORDER BY seq DESC) total FROM media)
+            WHERE total > 268435456)`)
+        }
         db.query(
           "DELETE FROM messages WHERE bot=? AND seq <= (SELECT seq FROM messages WHERE bot=? ORDER BY seq DESC LIMIT 1 OFFSET 5000)",
         ).run(m.bot, m.bot)
@@ -130,6 +156,45 @@ export const inbox: Builtin = {
       ctx.action("contacts", (body, signal) =>
         ctx.request("bot.contacts", { bot: field(input(body).bot) }, signal),
       )
+      ctx.action("members", (body, signal) =>
+        ctx.request("bot.members", address(input(body)), signal),
+      )
+      function storedPart(body: unknown) {
+        const b = input(body),
+          a = address(b)
+        const { seq, position } = b
+        check(
+          typeof seq === "number" &&
+            Number.isSafeInteger(seq) &&
+            typeof position === "number" &&
+            Number.isSafeInteger(position) &&
+            position >= 0,
+          "无效的附件",
+        )
+        const row = db
+          .query(`SELECT segments FROM messages WHERE bot=? AND channel=? AND thread=? AND seq=?`)
+          .get(...key(a), seq) as { segments?: string } | null
+        const part = row?.segments ? JSON.parse(row.segments)[position] : undefined
+        return { part: part as Segment & { inline?: boolean }, a, seq, position }
+      }
+      ctx.action("expand", (body, signal) => {
+        const { part, a } = storedPart(body)
+        check(part?.type === "custom" && part.expandable, "无法展开此消息")
+        return ctx.request("bot.expand", { ...a, part }, signal)
+      })
+      ctx.action("media", async (body, signal) => {
+        const { part, a, seq, position } = storedPart(body)
+        check(part && isMedia(part), "找不到附件")
+        if ("inline" in part && part.inline) {
+          const stored = db
+            .query("SELECT src FROM media WHERE seq=? AND position=?")
+            .get(seq, position) as { src: string } | null
+          check(stored, "本地附件已清理")
+          return stored.src
+        }
+        if (part.src && !part.ref) return part.src
+        return ctx.request("bot.media", { ...a, part }, signal)
+      })
       ctx.action("messages", (body) => {
         const b = input(body),
           a = address(b)
@@ -140,7 +205,7 @@ export const inbox: Builtin = {
         )
         const rows = db
           .query(
-            `SELECT seq,id,author,text,sent,quote,time FROM messages
+            `SELECT seq,id,author,text,sent,quote,time,segments FROM messages
         WHERE bot=? AND channel=? AND thread=? AND seq<? ORDER BY seq DESC LIMIT 100`,
           )
           .all(...key(a), before) as Line[]
@@ -155,6 +220,8 @@ export const inbox: Builtin = {
         )
           version = crypto.randomUUID()
         for (const row of rows) {
+          if (typeof row.segments === "string") row.segments = JSON.parse(row.segments)
+          else delete row.segments
           if (row.id == null) delete row.id
           if (row.quote == null) delete row.quote
         }
@@ -169,7 +236,20 @@ export const inbox: Builtin = {
       ctx.action("send", async (body, signal) => {
         const b = input(body),
           a = address(b)
-        const text = field(b.text, 16000)
+        const content =
+          b.segments === undefined
+            ? { text: field(b.text, 16000) }
+            : message(b.segments as Segment[])
+        if ("segments" in content && content.segments) {
+          const status = await ctx.request("bot.status", { bot: a.bot }, signal)
+          for (const part of content.segments) {
+            check(
+              part.type === "text" || status.segments?.includes(part.type),
+              "适配器不支持该消息类型",
+            )
+            if (isMedia(part)) check(part.src?.startsWith("data:") && !part.ref, "请从设备上传附件")
+          }
+        }
         const quote = b.quote === undefined ? undefined : field(b.quote)
         if (quote)
           check(
@@ -178,7 +258,7 @@ export const inbox: Builtin = {
               .get(...key(a), quote),
             "引用消息不存在",
           )
-        await ctx.request("bot.send", { ...a, text, quote }, signal)
+        await ctx.request("bot.send", { ...a, ...content, quote }, signal)
       })
     },
   },
