@@ -17,7 +17,33 @@ export type Outgoing = Address & { text: string; quote?: string }
 export type Received = Incoming & {
   reply(text: string, options?: { quote?: boolean }): Promise<void>
 }
-export interface Events {
+export type LifecycleReason =
+  | "boot"
+  | "install"
+  | "update"
+  | "configure"
+  | "enable"
+  | "disable"
+  | "reload"
+  | "uninstall"
+  | "rollback"
+  | "shutdown"
+export type PluginEvent =
+  | "plugin.installed"
+  | "plugin.starting"
+  | "plugin.started"
+  | "plugin.stopping"
+  | "plugin.stopped"
+  | "plugin.updated"
+  | "plugin.configured"
+  | "plugin.reloaded"
+  | "plugin.uninstalled"
+  | "plugin.failed"
+export type LifecycleInfo = Readonly<{ id: string; version: string; reason: LifecycleReason }>
+type PluginEvents = Record<PluginEvent, [LifecycleInfo, void]>
+export interface Events extends PluginEvents {
+  "app.ready": [Readonly<{ running: readonly string[] }>, void]
+  "app.stopping": [Readonly<{ running: readonly string[] }>, void]
   "bot.message": [Received, void]
   "bot.send": [Outgoing, void]
   "model.generate": [ModelRequest, string]

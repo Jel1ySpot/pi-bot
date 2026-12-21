@@ -16,6 +16,35 @@ ctx.dispose(() => clearInterval(tick))
 
 停用时先取消 `ctx.signal` 并移除事件注册，然后逆序执行 `dispose`，每个清理函数最多等待 5 秒。网络请求、定时器和平台连接需要开发者主动支持取消。同步阻塞的代码无法被强行抢占。
 
+## 订阅生命周期
+
+这些通知通过同一个事件总线广播，宿主发出的通知带有 `meta.origin === "$runtime"`。回调按事件阶段等待，每次广播最多等待 5 秒。监听器抛错会记录警告，不能否决操作。需要拒绝启动时，应在自己的 `setup` 抛错。
+
+```ts
+ctx.on("app.ready", ({ running }) => console.log("已就绪", running))
+ctx.on("plugin.started", ({ id, version, reason }) => {
+  console.log(id, version, reason)
+})
+ctx.on("plugin.stopping", ({ id }) => {
+  if (id === ctx.id) console.log("即将停止")
+})
+```
+
+| 事件 | 时机 |
+| --- | --- |
+| `app.ready` | 启动阶段所有插件均已尝试初始化后触发一次，热启用的插件可用 `ctx.plugins.list()` 获取状态 |
+| `app.stopping` | 整体关闭前，所有运行中插件均可收到 |
+| `plugin.installed` | 初次安装且保存定义后，默认停用 |
+| `plugin.starting` / `plugin.started` | 执行初始化前 / 初始化成功且注册生效后 |
+| `plugin.stopping` / `plugin.stopped` | 作用域取消前 / 监听器移除且清理完成后 |
+| `plugin.configured` / `plugin.updated` / `plugin.reloaded` | 配置、更新、重载操作成功后 |
+| `plugin.failed` | 导入或初始化失败并清理临时作用域后 |
+| `plugin.uninstalled` | 卸载完成后 |
+
+应用事件携带只读的 `running` ID 数组。插件事件携带 `id`、`version` 和 `reason`，不包含设置。原因有 `boot`、`install`、`enable`、`disable`、`configure`、`reload`、`update`、`uninstall`、`rollback` 和 `shutdown`。
+
+插件可以收到自己的 `started` 和 `stopping`。自己的 `starting` 发生在注册前，`stopped` 发生在清理后。观察这些事件要使用另一个运行中的插件。操作期间同一 ID 仍被锁定。热重载依次触发 stopping、stopped、starting、started、reloaded。若初始化失败，先触发 failed，再尝试以 rollback 原因重新启动旧版。
+
 ## 重载和回滚
 
 重载会停止旧作用域，再从已安装的同一份代码启动。更新会重新下载清单和文件。启用中的插件更新失败时尝试加载旧包。停用中的插件只校验文件，首次启用才执行代码。

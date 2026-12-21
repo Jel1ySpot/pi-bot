@@ -5,3 +5,5 @@ data/
 *.sqlite*
 coverage/
 .playwright/
+release/
+dist-plugins/

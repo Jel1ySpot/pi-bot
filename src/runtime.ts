@@ -1,4 +1,5 @@
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
+import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
 import { Packages, identifier, check, sha } from "./packages"
 import { Database } from "bun:sqlite"
@@ -47,12 +48,33 @@ export class Runtime {
   private busy = new Set<string>()
   readonly root: string
   private closing = false
+  private lifecycle = this.bus.scope("$runtime", new AbortController().signal)
+  private async notify(event: PluginEvent, def: Definition, reason: LifecycleReason) {
+    const { id, version } = def.manifest
+    try {
+      await this.lifecycle.emit(
+        event,
+        Object.freeze({ id, version, reason }),
+        AbortSignal.timeout(5000),
+      )
+    } catch {
+      console.warn("Lifecycle listener failed", event, id)
+    }
+  }
+  private async appEvent(event: "app.ready" | "app.stopping") {
+    const running = Object.freeze([...this.live.keys()])
+    try {
+      await this.lifecycle.emit(event, Object.freeze({ running }), AbortSignal.timeout(5000))
+    } catch {
+      console.warn("Lifecycle listener failed", event)
+    }
+  }
   constructor(path: string, builtins: Builtin[] = [], packages?: Packages) {
     this.root = resolve(path)
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
     this.packages = packages ?? new Packages(join(this.root, "packages"))
     this.db = new Database(join(this.root, "pi.sqlite"), { create: true })
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+    this.db.exec(`PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000;
    CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY, definition TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS kv(owner TEXT,key TEXT,value TEXT,PRIMARY KEY(owner,key));`)
     for (const row of this.db
@@ -78,15 +100,21 @@ export class Runtime {
     for (const [id, def] of [...this.definitions])
       if (def.enabled && !this.live.has(id) && this.definitions.get(id) === def) {
         try {
-          await this.lock(id, () => this.load(def))
+          await this.lock(id, async () => {
+            await this.load(def, "boot")
+            await this.notify("plugin.started", def, "boot")
+          })
         } catch (e) {
           this.errors.set(id, String(e))
         }
       }
+    await this.appEvent("app.ready")
   }
   async close() {
     this.closing = true
-    for (const id of [...this.live.keys()].reverse()) await this.stop(id)
+    while (this.busy.size) await Bun.sleep(10)
+    await this.appEvent("app.stopping")
+    for (const id of [...this.live.keys()].reverse()) await this.stop(id, "shutdown")
     this.db.close()
   }
   models = () =>
@@ -96,12 +124,12 @@ export class Runtime {
   private context(def: Definition, scope: Scope): Context {
     const id = def.manifest.id,
       signal = scope.stop.signal
-    const events = this.bus.scope(id, signal)
+    const events = this.bus.scope(id, signal, () => scope.ready)
     const dataPath = join(this.root, "storage", id)
     mkdirSync(dataPath, { recursive: true })
     const config = Object.fromEntries(
       Object.entries(def.manifest.settings ?? {}).map(([k, v]) => {
-        const value = def.config[k] ?? v.default ?? ""
+        const value = Object.hasOwn(def.config, k) ? def.config[k]! : (v.default ?? "")
         check(!v.required || value.trim(), "请配置 " + v.label)
         return [k, value]
       }),
@@ -186,12 +214,13 @@ export class Runtime {
       },
     }
   }
-  private async load(def: Definition) {
+  private async load(def: Definition, reason: LifecycleReason) {
     const {
       manifest: { id },
       digest,
     } = def
     const scope = new Scope()
+    await this.notify("plugin.starting", def, reason)
     this.live.set(id, scope)
     try {
       let plugin = this.builtins.get(id)
@@ -208,14 +237,20 @@ export class Runtime {
       scope.ready = true
       this.errors.delete(id)
     } catch (e) {
-      await this.stop(id)
+      this.live.delete(id)
+      await scope.close()
+      await this.notify("plugin.failed", def, reason)
       throw e
     }
   }
-  private async stop(id: string) {
+  private async stop(id: string, reason: LifecycleReason) {
     const old = this.live.get(id)
+    if (!old) return
+    const def = this.find(id)
+    await this.notify("plugin.stopping", def, reason)
     this.live.delete(id)
-    await old?.close()
+    await old.close()
+    await this.notify("plugin.stopped", def, reason)
   }
   private async lock(id: string, fn: () => Promise<void>) {
     check(!this.closing && !this.busy.has(id), "插件正在变更，请稍后重试")
@@ -231,21 +266,29 @@ export class Runtime {
     check(def, "插件不存在")
     return def
   }
-  private async replace(def: Definition) {
+  private async replace(def: Definition, reason: LifecycleReason) {
     const id = def.manifest.id,
       old = this.definitions.get(id)
     const running = this.live.has(id)
-    await this.stop(id)
+    await this.stop(id, reason)
     try {
-      if (def.enabled) await this.load(def)
+      if (def.enabled) await this.load(def, reason)
       this.db.run("INSERT OR REPLACE INTO plugins VALUES(?,?)", [id, JSON.stringify(def)])
       this.definitions.set(id, def)
       this.errors.delete(id)
+      if (def.enabled) await this.notify("plugin.started", def, reason)
+      if (reason === "configure") await this.notify("plugin.configured", def, reason)
+      if (reason === "reload") await this.notify("plugin.reloaded", def, reason)
+      if (reason === "install") await this.notify("plugin.installed", def, reason)
+      if (reason === "update") await this.notify("plugin.updated", def, reason)
     } catch (e) {
-      await this.stop(id)
+      const failed = this.live.get(id)
+      this.live.delete(id)
+      await failed?.close()
       if (old && running) {
         try {
-          await this.load(old)
+          await this.load(old, "rollback")
+          await this.notify("plugin.started", old, "rollback")
         } catch (err) {
           this.errors.set(id, String(err))
         }
@@ -269,7 +312,10 @@ export class Runtime {
             (!old?.manifest.settings?.[k]?.secret || manifest.settings?.[k]?.secret),
         ),
       )
-      await this.replace({ manifest, digest, source, enabled: old?.enabled ?? false, config })
+      await this.replace(
+        { manifest, digest, source, enabled: old?.enabled ?? false, config },
+        old ? "update" : "install",
+      )
     })
   }
   plugins: PluginManager = {
@@ -281,7 +327,7 @@ export class Runtime {
           const values = Object.fromEntries(
             Object.entries(manifest.settings ?? {})
               .filter(([, v]) => !v.secret)
-              .map(([k, v]) => [k, config[k] ?? v.default ?? ""]),
+              .map(([k, v]) => [k, Object.hasOwn(config, k) ? config[k]! : (v.default ?? "")]),
           )
           return {
             manifest,
@@ -301,13 +347,19 @@ export class Runtime {
     preview: (url) => this.packages.preview(url),
     install: (url, digest) => this.fetchPackage(url, digest),
     update: (id, url, digest) => this.fetchPackage(url ?? this.find(id).source ?? "", digest, id),
-    enable: (id) => this.lock(id, () => this.replace({ ...this.find(id), enabled: true })),
-    disable: (id) => this.lock(id, () => this.replace({ ...this.find(id), enabled: false })),
+    enable: (id) =>
+      this.lock(id, () =>
+        this.live.get(id)?.ready
+          ? Promise.resolve()
+          : this.replace({ ...this.find(id), enabled: true }, "enable"),
+      ),
+    disable: (id) =>
+      this.lock(id, () => this.replace({ ...this.find(id), enabled: false }, "disable")),
     reload: (id) =>
       this.lock(id, () => {
         const d = this.find(id)
         check(d.enabled, "请先启用插件")
-        return this.replace(d)
+        return this.replace(d, "reload")
       }),
     configure: (id, values) =>
       this.lock(id, () => {
@@ -319,16 +371,18 @@ export class Runtime {
               v.length <= 8192,
             "未知配置项或配置过长",
           )
-        return this.replace({ ...d, config: { ...d.config, ...values } })
+        return this.replace({ ...d, config: { ...d.config, ...values } }, "configure")
       }),
     uninstall: (id) =>
       this.lock(id, async () => {
-        check(this.find(id).source, "内置插件只能停用")
-        await this.stop(id)
+        const def = this.find(id)
+        check(def.source, "内置插件只能停用")
+        await this.stop(id, "uninstall")
         this.db.run("DELETE FROM plugins WHERE id=?", [id])
         this.definitions.delete(id)
         this.errors.delete(id)
         await rm(join(this.packages.root, id), { recursive: true, force: true })
+        await this.notify("plugin.uninstalled", def, "uninstall")
       }),
   }
   asset(id: string, revision: string, path: string) {

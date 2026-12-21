@@ -2,10 +2,10 @@ import { join, resolve } from "node:path"
 import { Chat } from "./chat"
 import { Runtime } from "./runtime"
 import { builtins } from "./builtins"
-import { check } from "./packages"
+import { check, type Packages } from "./packages"
 
-export async function serve(path: string, port = 3210) {
-  const runtime = new Runtime(path, builtins)
+export async function serve(path: string, port = 3210, packages?: Packages) {
+  const runtime = new Runtime(path, builtins, packages)
   const chat = new Chat(runtime)
   const plugins = runtime.plugins
   const web = resolve(import.meta.dir, "../dist")

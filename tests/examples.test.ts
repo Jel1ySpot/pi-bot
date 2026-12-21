@@ -1,0 +1,64 @@
+import { test, expect } from "bun:test"
+import { tmpdir } from "node:os"
+import { mkdtempSync, rmSync } from "node:fs"
+import { join } from "node:path"
+import { pack } from "../scripts/pack"
+import { Runtime } from "../src/runtime"
+import { builtins } from "../src/builtins"
+import { Packages } from "../src/packages"
+
+test("published Telegram and Ask bundles route only allowed users to a model", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "packages-"))
+  const original = globalThis.fetch
+  const packages = new Packages(join(dir, "packages"), (url) =>
+    Bun.file(join(dir, url.pathname)).bytes(),
+  )
+  const runtime = new Runtime(dir, builtins, packages)
+  const p = runtime.plugins
+  const sent: Record<string, unknown>[] = []
+  let polled = false
+  try {
+    await runtime.start()
+    for (const name of ["telegram", "responder", "notes"]) {
+      await pack("examples/" + name, join(dir, "org/repo/main", name))
+      await p.install("https://raw.githubusercontent.com/org/repo/main/" + name + "/manifest.json")
+    }
+    await p.enable("responder")
+    await p.enable("notes")
+    const rev = p.list().find((p) => p.manifest.id === "notes")!.revision!
+    expect(await runtime.asset("notes", rev, "assets/help.txt").text()).toContain("插入便签")
+    await p.reload("notes")
+    expect(() => runtime.asset("notes", rev, "plugin.js")).toThrow()
+    await p.configure("telegram", { token: "100:TEST", allow: "42" })
+    const done = Promise.withResolvers<void>()
+    globalThis.fetch = (async (url: string, options: RequestInit) => {
+      if (url.endsWith("/getMe")) return Response.json({ ok: true, result: { id: 100 } })
+      if (url.endsWith("/sendMessage")) {
+        sent.push(JSON.parse(options.body as string))
+        return Response.json({ ok: true, result: {} })
+      }
+      if (polled) {
+        done.resolve()
+        return new Promise((_, reject) =>
+          options.signal?.addEventListener("abort", () => reject(Error("stop"))),
+        )
+      }
+      polled = true
+      await Bun.sleep(10)
+      const updates = [10, 42].map((n) => ({
+        update_id: n,
+        message: { message_id: n, from: { id: n }, chat: { id: 7 }, text: "/ask Hi" },
+      }))
+      return Response.json({ ok: true, result: updates })
+    }) as unknown as typeof fetch
+    await p.enable("telegram")
+    await done.promise
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({ chat_id: "7", reply_parameters: { message_id: 42 } })
+    expect(sent[0]?.text).toContain("Hi")
+  } finally {
+    await runtime.close()
+    globalThis.fetch = original
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

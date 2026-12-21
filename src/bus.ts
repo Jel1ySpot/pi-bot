@@ -1,6 +1,7 @@
 import type { Meta, Maybe, Input, Output, Middleware, Handler } from "./sdk"
 
 type Listener = {
+  ready: () => boolean
   owner: string
   signal: AbortSignal
   event: string
@@ -20,10 +21,10 @@ export function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 export class Bus {
   private listeners = new Set<Listener>()
   constructor(private timeout = 180_000) {}
-  scope(owner: string, signal: AbortSignal) {
-    const add = (listener: Omit<Listener, "owner" | "signal">) => {
+  scope(owner: string, signal: AbortSignal, ready = () => true) {
+    const add = (listener: Omit<Listener, "owner" | "signal" | "ready">) => {
       signal.throwIfAborted()
-      const entry = { ...listener, owner, signal }
+      const entry = { ...listener, owner, signal, ready }
       this.listeners.add(entry)
       signal.addEventListener("abort", () => this.listeners.delete(entry), { once: true })
     }
@@ -55,7 +56,7 @@ export class Bus {
     ])
     signal.throwIfAborted()
     const id = crypto.randomUUID()
-    const entries = [...this.listeners].filter((l) => l.event === event)
+    const entries = [...this.listeners].filter((l) => l.event === event && l.ready())
     const middleware = entries
       .filter((l) => l.kind === "use")
       .sort((a, b) => b.priority - a.priority)

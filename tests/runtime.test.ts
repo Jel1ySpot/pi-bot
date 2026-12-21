@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { Runtime, type Builtin } from "../src/runtime"
 import { Packages, sha, sourceURL, validate } from "../src/packages"
 import type { Context, Incoming, Outgoing } from "../src/sdk"
+import type { PluginEvent } from "../src/sdk"
 
 const base = {
   api: 1 as const,
@@ -118,4 +119,78 @@ test("reject unsafe paths and untrusted hosts", () => {
   expect(() =>
     validate({ ...base, files: { "plugin.js": "a".repeat(64), "assets/../x": "b".repeat(64) } }),
   ).toThrow()
+})
+
+test("lifecycle brackets teardown, isolates observers and reports rollback", async () => {
+  const log: string[] = []
+  const events: PluginEvent[] = [
+    "plugin.starting",
+    "plugin.started",
+    "plugin.stopping",
+    "plugin.stopped",
+    "plugin.failed",
+    "plugin.reloaded",
+  ]
+  let fail = false
+  const app = new Runtime(temp(), [
+    builtin("watcher", (c) => {
+      for (const event of events)
+        c.on(event, (m) => {
+          if (m.id === "target") log.push(event + ":" + m.reason)
+        })
+      c.on("app.ready", (m) => {
+        log.push(m.running.join(","))
+      })
+      c.on("app.stopping", () => {
+        log.push("closing")
+      })
+      c.on("plugin.reloaded", () => {
+        throw Error("observer failure")
+      })
+    }),
+    builtin("target", (c) => {
+      c.dispose(() => {
+        log.push("dispose")
+      })
+      if (fail) {
+        fail = false
+        throw Error("bad setup")
+      }
+      c.on("plugin.stopping", (m) => {
+        if (m.id === c.id) log.push("self")
+      })
+    }),
+  ])
+  await app.start()
+  await app.plugins.reload("target")
+  fail = true
+  await expect(app.plugins.reload("target")).rejects.toThrow("bad setup")
+  expect(app.plugins.list().find((p) => p.manifest.id === "target")?.running).toBe(true)
+  await app.close()
+  expect(log).toEqual([
+    "plugin.starting:boot",
+    "plugin.started:boot",
+    "watcher,target",
+    "plugin.stopping:reload",
+    "self",
+    "dispose",
+    "plugin.stopped:reload",
+    "plugin.starting:reload",
+    "plugin.started:reload",
+    "plugin.reloaded:reload",
+    "plugin.stopping:reload",
+    "self",
+    "dispose",
+    "plugin.stopped:reload",
+    "plugin.starting:reload",
+    "dispose",
+    "plugin.failed:reload",
+    "plugin.starting:rollback",
+    "plugin.started:rollback",
+    "closing",
+    "plugin.stopping:shutdown",
+    "self",
+    "dispose",
+    "plugin.stopped:shutdown",
+  ])
 })
