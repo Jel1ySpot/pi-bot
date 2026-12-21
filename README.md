@@ -6,7 +6,7 @@
 
 ## 从发布包运行
 
-在 x64 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.2.0`。包内提供当前平台的原生依赖和构建好的 WebUI，无需再安装 npm 依赖。其他平台请从源码构建。
+在 x64 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.3.0`。包内提供当前平台的原生依赖和构建好的 WebUI，无需再安装 npm 依赖。其他平台请从源码构建。
 
 ```bash
 bun src/main.ts --data_path "$HOME/.local/share/pi-bot" --port 3210
