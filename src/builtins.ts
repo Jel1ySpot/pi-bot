@@ -1,4 +1,5 @@
 import type { Builtin } from "./runtime"
+import { omp } from "./omp"
 import type { Handler } from "./sdk"
 import { check } from "./packages"
 
@@ -95,7 +96,7 @@ export const builtins: Builtin[] = [
       settings: {
         provider: { label: "提供方 ID", default: "openai", required: true },
         base: { label: "接口地址（含 /v1）", default: "https://api.openai.com/v1", required: true },
-        key: { label: "API Key（本地服务可留空）", secret: true },
+        key: { label: "API Key（本地服务可留空）", secret: true, bind: ["base"] },
         models: { label: "模型名称（用英文逗号分隔）", required: true },
       },
     },
@@ -139,4 +140,5 @@ export const builtins: Builtin[] = [
       },
     },
   },
+  omp,
 ]

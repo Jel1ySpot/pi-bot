@@ -113,7 +113,7 @@ export function Admin({
   const label = (p: PluginInfo) => (p.error ? "异常" : p.running ? "运行中" : "已停用")
   const available = state.plugins.filter((p) =>
     models
-      ? p.providers.length || ["openai", "local"].includes(p.manifest.id)
+      ? p.providers.length || ["openai", "local", "omp"].includes(p.manifest.id)
       : (!source || (p.source ? "github" : "builtin") === source) &&
         [p.manifest.id, p.manifest.name, p.manifest.description, ...p.providers, ...p.bots]
           .join(" ")
@@ -127,7 +127,7 @@ export function Admin({
       {notice && <p role="status">{notice}</p>}
     </>
   )
-  const compatible = state.plugins.find((p) => p.manifest.id === "openai")
+  const compatible = state.plugins.find((p) => p.manifest.id === "omp")
   return (
     <section className="admin">
       <div className="line">
@@ -209,7 +209,7 @@ export function Admin({
               ? MessageSquare
               : m.id === "local"
                 ? Radio
-                : p.providers.length || m.id === "openai"
+                : p.providers.length || m.id === "openai" || m.id === "omp"
                   ? Boxes
                   : Plug
           const details = expanded === m.id

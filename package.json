@@ -13,6 +13,8 @@
     "format": "prettier --write src web tests examples scripts"
   },
   "dependencies": {
+    "@oh-my-pi/pi-ai": "^19.8.6",
+    "@oh-my-pi/pi-catalog": "^19.8.6",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

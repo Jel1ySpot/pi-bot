@@ -528,7 +528,9 @@ textarea {
 .actions button {
   padding: 5px;
 }
-
+.line {
+  justify-content: space-between;
+}
 .admin {
   width: min(1160px, calc(100% - 64px));
   margin: 24px auto 60px;
@@ -850,6 +852,9 @@ dialog p {
   }
 }
 @container (max-width:550px) {
+  .filters .search {
+    min-width: 55%;
+  }
   .registryHead {
     display: none;
   }
