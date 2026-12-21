@@ -20,9 +20,9 @@ bun docs/serve.ts
 
 ## 通过适配器聊天
 
-内置「消息中心」默认启用。安装并配置 Bot 适配器后，在侧栏选择消息中心、Bot 和联系人即可直接聊天，也可点加号输入频道 ID。每个 Bot 在本机保留最近 5000 条文字记录。停用消息中心会停止记录。详情见[适配器与消息](docs/content/docs/bots.mdx)。
+内置「消息中心」默认启用。安装并配置 Bot 适配器后，在侧栏选择消息中心、Bot 和联系人即可直接聊天。支持图片、语音录制与上传、视频、文件、表情、@、引用和适配器声明的扩展消息。每个 Bot 在本机保留最近 5000 条消息，内嵌附件共享 256 MiB 编码数据配额。停用消息中心会停止记录。详情见[通用消息段](docs/content/docs/bots.mdx)。
 
-独立的 OneBot v11 项目位于同级目录 `../pi-bot-onebot`。在「安装插件 → 开发调试」创建 `pi-bot-onebot`，将宿主给出的配置写到该项目的 `.env.local`。在适配器目录执行 `bun install --frozen-lockfile` 和 `bun run dev`，然后在工作台中配置连接方式、地址与 OneBot 密钥。
+在「安装插件 → GitHub 安装」中粘贴 [OneBot v11 安装清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-onebot/main/dist/manifest.json)，配置连接参数并启用。不同平台的媒体与转发支持见 [OneBot 适配器](https://github.com/Jel1ySpot/pi-bot-onebot)。
 
 ## Skill 和 MCP
 

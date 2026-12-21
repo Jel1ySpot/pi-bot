@@ -41,6 +41,9 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | `bot.sent` | emit | `Outgoing & { id?: string }` | void |
 | `bot.status` | request | `{ bot: string }` | BotStatus |
 | `bot.contacts` | request | `{ bot: string }` | BotContact[] |
+| `bot.members` | request | Address | Member[] |
+| `bot.media` | request | `Address & { part: MediaSegment }` | string |
+| `bot.expand` | request | `Address & { part: CustomSegment }` | ExpandedMessage[] |
 | `model.generate` | request | ModelRequest | string |
 | `agent.run` | request | ModelRequest | string |
 | `model.step` | request | StepRequest | StepResult |
@@ -63,15 +66,18 @@ type ModelRequest = {
   delta?: (text: string) => void
 }
 type Address = {bot: string; channel: string; thread?: string}
-type Outgoing = Address & {text: string; quote?: string}
+type Outgoing = Address & {text: string; segments?: Segment[]; quote?: string}
 type Incoming = Address & {
   id: string; author: string; text: string; raw?: unknown
   authorName?: string; channelName?: string; quote?: string
+  segments?: Segment[]
 }
-type BotStatus = { name?: string; online?: boolean; detail?: string; contacts: boolean }
+type BotStatus = { name?: string; online?: boolean; detail?: string; contacts: boolean
+  segments?: Segment["type"][]; members?: boolean; faces?: Face[]; forms?: SegmentForm[]
+  standalone?: Segment["type"][]; mediaOptions?: Partial<Record<MediaKind, Record<string,string>>> }
 type BotContact = { channel: string; thread?: string; name: string; kind?: "private" | "group" }
 type Received = Incoming & {
-  reply(text: string, options?: {quote?: boolean}): Promise<void>
+  reply(content: string | readonly Segment[], options?: {quote?: boolean}): Promise<void>
 }
 ```
 

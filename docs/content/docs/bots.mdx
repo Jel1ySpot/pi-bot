@@ -24,6 +24,73 @@ ctx.dispose(unsubscribe)
 
 适配器应过滤自己的消息，按平台规则处理重试、鉴权和去重。只有需要平台特有信息时才传入 `raw`。
 
+## 通用消息段
+
+`msg.segments` 是按显示顺序排列的 JSON 数组，`msg.text` 为兼容纯文本插件的摘要，`msg.quote` 是被引用消息的 ID。只有 `text` 的旧消息仍然有效。富消息以消息段为准，中间件修改它后，使用 `h.message` 重新生成摘要。用法参考了 [Koishi 的标准元素](https://koishi.chat/zh-CN/api/message/elements)，Pi Bot 采用可序列化的判别联合，普通文本不会作为 XML 或 CQ 码再次执行。
+
+```ts
+import { h, type Segment } from "./pi-bot/sdk"
+
+ctx.on("bot.message", async (msg) => {
+  if (msg.text !== "/地图") return
+  const parts: Segment[] = [
+    h.at(msg.author, msg.authorName),
+    h.text(" 在这里集合 "),
+    h.image("https://example.org/map.png"),
+    h.face("14", "微笑"),
+  ]
+  await msg.reply(parts, { quote: true })
+})
+
+// 主动发送时把摘要和消息段一起传给事件总线
+await ctx.request("bot.send", {
+  bot: "office", channel: "room",
+  ...h.message([h.file("data:text/plain;base64,SGk=", "note.txt")]),
+})
+```
+
+| 类型 | 关键属性 | 说明 |
+| --- | --- | --- |
+| `text` | text | 纯文本 |
+| `at` | id、可选 name | 成员 ID，`all` 表示全体 |
+| `face` | id、可选 name、emoji | 发送平台表情 ID，名称和 Unicode 用于预览 |
+| `image`、`audio`、`video`、`file` | src 或 ref、可选 name、size、options | src 接受 HTTPS 或 Base64 Data URL，ref 为适配器解析的资源引用，size 单位为字节 |
+| `custom` | kind、data、可选 name、expandable | kind 使用 `适配器:名称`，data 是字符串字典。可展开的消息由适配器按需读取 |
+
+每条消息最多 128 段、12 个附件，内嵌二进制合计上限 8 MiB，摘要最多 16000 字符。扩展属性 JSON 合计不超过 65536 字符。平台自身可能有更严格的限制。
+
+### 让适配器提供富消息能力
+
+通过 `ctx.bot` 的第三个参数声明能力。页面根据 `status()` 渲染工具栏。`faces` 提供表情列表，`standalone` 声明需单发的类型，`mediaOptions` 描述媒体选项，`forms` 描述扩展段的名称和字段。发送适配器必须校验字段，并将消息段逐项转换为平台格式。
+
+```ts
+const receive = ctx.bot("office", async (msg, { signal }) => {
+  const parts = msg.segments ?? [h.text(msg.text)]
+  return platform.deliver(msg.channel, parts, msg.quote, signal)
+}, {
+  status: () => ({
+    online: platform.connected,
+    segments: ["text", "at", "image", "file", "face", "custom"],
+    standalone: ["file"],
+    faces: [{ id: "happy", name: "开心", emoji: "😀" }],
+    forms: [{
+      kind: "office:task", name: "任务",
+      fields: { title: { label: "标题", required: true } },
+    }],
+  }),
+  members: (address, signal) => platform.members(address.channel, signal),
+  media: (part, address, signal) => platform.resolve(part.ref, address, signal),
+  expand: (part, address, signal) => platform.details(part.data, address, signal),
+})
+
+await receive({
+  id: "123", author: "42", channel: "room",
+  ...h.message([h.text("请查看 "), h.custom("office:task", { title: "值班表" })]),
+})
+```
+
+`platform` 代表自己的平台客户端。三个可选回调分别处理 `bot.members`、`bot.media` 和 `bot.expand`。解析附件和展开消息前应再次检查账号、频道权限与取消信号。媒体只返回可访问的 HTTPS 链接或内嵌数据，不把未验证的磁盘路径或原始事件交给浏览器。
+
 ## 接入消息中心
 
 启用内置「消息中心」即可在工作台侧栏查看所有运行中适配器。原有的两参数注册方式支持接收入站消息、查看最近会话和输入频道 ID 主动发送。若平台提供通讯录，可增加第三个参数。
@@ -50,7 +117,7 @@ const receive = ctx.bot("office", async (message, { signal }) => {
 
 选择 Bot 和联系人，或点加号输入频道与可选话题。点击消息旁的箭头引用回复。按 Enter 发送，Shift + Enter 换行。发送直接请求 `bot.send`，不向模型提交聊天内容。其他插件仍可独立处理收到的 `bot.message`，包括自动应答。
 
-消息中心默认启用，按 Bot、频道、话题分隔会话。每个 Bot 在 `storage/bot-inbox/inbox.sqlite` 保留最近 5000 条文字记录和必要的消息元数据，原始事件不入库。清空按钮只删除对应本地会话。停用插件会停止记录并保留已有数据。消息来自本地接收与发送，未向平台拉取旧历史。
+消息中心默认启用，按 Bot、频道、话题分隔会话。每个 Bot 在 `storage/bot-inbox/inbox.sqlite` 保留最近 5000 条消息，原始事件不入库。内嵌附件单独保存，全局最多 256 MiB 编码数据，超额清理最早的附件。数据库包含私密聊天与可能带签名的资源 URL，请保护数据目录。清空会话时一并清理对应的本地附件。停用插件会停止记录并保留已有数据。消息来自本地接收与发送，未向平台拉取旧历史。
 
 服务端和浏览器都可以用 `client.call("bot-inbox", action, payload)` 操作。
 
@@ -59,14 +126,18 @@ const receive = ctx.bot("office", async (message, { signal }) => {
 | `overview` | 传入可选的 `{ version }`，返回 bots、version 和按时间排序的 rooms。版本未变化时省略 rooms |
 | `contacts` | 传入 `{ bot }`，返回联系人 |
 | `messages` | 传入 bot、channel、可选 thread 和 before 序号，按时间正序返回最近 100 条。读取最新一页时可加 `read: true` 标记已读 |
-| `send` | 传入 bot、channel、text 和可选 thread、quote。引用必须存在于同一会话 |
+| `send` | 传入 bot、channel、text 或 segments 和可选 thread、quote。引用必须存在于同一会话。消息中心的出站附件必须以内嵌数据上传 |
+| `members` | 传入 bot、channel 和可选 thread，返回成员列表 |
+| `media`、`expand` | 在频道地址上附加本地消息序号 seq、从零开始的段位置 position，读取附件或展开消息。历史中的 inline 标记表示附件需单独读取 |
 | `clear` | 传入 bot、channel 和可选 thread，清空本地记录 |
 
 ### OneBot v11
 
 独立项目 `pi-bot-onebot` 使用[正向 WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws.md) 或[反向 Universal WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws-reverse.md)。在开发调试中创建同名插件，把两行配置写到该项目的 `.env.local`，运行 `bun install --frozen-lockfile` 和 `bun run dev`。开发令牌用于上传，OneBot Access Token 在安装后的插件设置中单独填写。
 
-正向默认连接 `ws://127.0.0.1:3001/`。反向默认监听 `ws://127.0.0.1:6700/onebot`，要求双方设置相同的 Access Token。首次连接会绑定机器人 QQ 号，换号请换 Bot ID。私聊与群聊可以分别设置白名单，留空代表该类全部允许。手动频道使用 `private:用户QQ号` 和 `group:群号`。支持发送文字和引用回复，收到的非文本消息显示为文字占位。
+正向默认连接 `ws://127.0.0.1:3001/`。反向默认监听 `ws://127.0.0.1:6700/onebot`，要求双方设置相同的 Access Token。首次连接会绑定机器人 QQ 号，换号请换 Bot ID。私聊与群聊可以分别设置白名单，留空代表该类全部允许。手动频道使用 `private:用户QQ号` 和 `group:群号`。
+
+也可直接复制 [Raw 安装清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-onebot/main/dist/manifest.json) 使用 GitHub 安装。0.2.0 版按 [OneBot v11 规范](https://github.com/botuniverse/onebot-11/blob/master/message/segment.md)处理各类消息段。点击工具栏可添加图片、录音、视频、文件、表情和群成员。使用「更多消息」添加骰子、猜拳、戳一戳、窗口抖动、匿名、名片、分享、位置、音乐、转发节点和 JSON/XML 卡片。点击收到的合并转发可展开查看。文件上传和合并转发发送依赖平台扩展。详情见 [适配器支持表](https://github.com/Jel1ySpot/pi-bot-onebot#消息段与可用范围)。
 
 ## 独立的应答插件
 
