@@ -1,0 +1,301 @@
+.inbox {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 102px);
+  min-height: 380px;
+  gap: 14px;
+}
+.admin:has(.inbox) {
+  margin-bottom: 0;
+}
+.ibTop,
+.ibTitle,
+.ibFind,
+.ibMessage > div,
+.ibRows button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ibTop h1 {
+  margin-right: 8px;
+  white-space: nowrap;
+}
+.ibTop small,
+.ibRows strong,
+.ibRows small,
+.ibQuote,
+.ibTitle strong,
+.ibTitle small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ibTop select {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 5px 9px;
+  border-radius: 8px;
+  max-width: 32%;
+}
+.ibOnline,
+.ibOffline {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.ibOnline:before,
+.ibOffline:before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--faint);
+  margin-right: 5px;
+  border-radius: 50%;
+}
+.ibOnline:before {
+  background: #26af7c;
+}
+.ibTop button,
+.ibTitle button:last-child,
+.ibCompose button {
+  margin-left: auto;
+}
+.ibLayout,
+.ibEmpty {
+  flex: 1;
+  min-height: 0;
+}
+.ibLayout {
+  display: grid;
+  grid-template-columns: minmax(210px, 29%) minmax(0, 1fr);
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.ibEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--side);
+  border-radius: 12px;
+  text-align: center;
+  padding: 14px;
+}
+.ibEmpty > svg {
+  width: 34px;
+  height: 34px;
+  stroke-width: 1.4;
+  color: var(--blue);
+  margin-bottom: 5px;
+}
+.ibDirectory,
+.ibRoom {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ibDirectory {
+  padding: 10px;
+  border-right: 1px solid var(--line);
+}
+.ibFind {
+  padding-left: 10px;
+  background: var(--soft);
+  border-radius: 9px;
+  color: var(--muted);
+}
+.ibFind input,
+.ibNew input {
+  border: 0;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  font-size: 13px;
+  color: var(--fg);
+}
+.ibNew {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+}
+.ibNew input {
+  border: 1px solid var(--line);
+  padding: 7px;
+  border-radius: 7px;
+}
+.ibRows,
+.ibLog {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.ibRows {
+  margin-top: 9px;
+}
+.ibRows > small {
+  padding: 12px;
+  white-space: normal;
+}
+.ibRows button {
+  width: 100%;
+  padding: 10px 8px;
+  text-align: left;
+  justify-content: flex-start;
+  color: var(--fg);
+}
+.ibRows button span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.ibRows strong,
+.ibTitle strong {
+  font-weight: 600;
+}
+.ibRows small,
+.ibTitle small {
+  margin-top: 2px;
+}
+.ibRows span:last-child {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.ibRows b {
+  font-size: 11px;
+  padding: 1px 6px;
+  color: white;
+  background: #3867ee;
+  border-radius: 20px;
+}
+.ibAvatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--selected);
+  border-radius: 12px;
+}
+.ibTitle {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ibTitle > div {
+  min-width: 0;
+}
+.ibTitle button:first-child {
+  display: none;
+}
+.ibLog {
+  background: var(--side);
+  padding: 16px;
+}
+.ibLog > .ibEmpty {
+  height: 100%;
+}
+.ibLog > button {
+  display: flex;
+  margin: auto;
+}
+.ibMessage {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 7px 0;
+}
+.ibMessage.self {
+  align-items: flex-end;
+}
+.ibMessage > div {
+  max-width: 88%;
+  gap: 2px;
+}
+.ibMessage.self > div {
+  flex-direction: row-reverse;
+}
+.ibMessage button {
+  opacity: 0.45;
+}
+.ibMessage:hover button,
+.ibMessage button:focus-visible {
+  opacity: 1;
+}
+.ibBubble {
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  white-space: pre-wrap;
+  min-width: 0;
+  border-radius: 4px 14px 14px;
+  line-height: 1.55;
+}
+.self .ibBubble {
+  background: var(--selected);
+  border-color: transparent;
+  border-radius: 14px 4px 14px 14px;
+}
+.ibQuote {
+  padding-left: 8px;
+  border-left: 2px solid var(--blue);
+  font-size: 12px;
+  color: var(--muted);
+  margin: 2px 0 5px;
+}
+.ibCompose {
+  border-top: 1px solid var(--line);
+  padding: 10px 14px;
+}
+.ibCompose textarea {
+  border: 0;
+  background: transparent;
+  display: block;
+  width: 100%;
+  min-height: 58px;
+  max-height: 130px;
+  resize: vertical;
+  padding: 4px 0;
+}
+.inbox [role="alert"] {
+  color: #d45051;
+  font-size: 13px;
+}
+@container (max-width:640px) {
+  .ibLayout {
+    grid-template-columns: 100%;
+  }
+  .ibLayout > .ibEmpty,
+  .inbox.entered .ibDirectory,
+  .ibTop small {
+    display: none;
+  }
+  .ibDirectory {
+    border: 0;
+  }
+  .ibTitle button:first-child {
+    display: flex;
+  }
+  .inbox .ibTop h1 {
+    font-size: 17px;
+    margin-right: 0;
+  }
+  .ibTop {
+    gap: 6px;
+  }
+  .ibCompose small {
+    font-size: 10px;
+  }
+  .ibLog {
+    padding: 10px;
+  }
+}

@@ -1,8 +1,22 @@
 import { useEffect, useRef, useState } from "react"
 import type { BrowserAPI, Plugin } from "../src/sdk"
 import { client, type UI } from "./api"
+import { Inbox } from "./inbox"
 
-export function Mount({
+// Native pages ship with the workbench. The server still owns registration and lifetime.
+const pages = new Map([["bot-inbox/messages", Inbox]])
+
+export function Mount(props: Partial<BrowserAPI> & { ext: UI }) {
+  const { ext } = props
+  const Page = ext.builtin && ext.slot === "page" && pages.get(ext.key)
+  return Page ? (
+    <Page key={ext.revision} client={client} plugin={ext.plugin} />
+  ) : (
+    <ExternalMount {...props} />
+  )
+}
+
+function ExternalMount({
   ext,
   conversation,
   message,

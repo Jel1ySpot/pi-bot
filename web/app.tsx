@@ -108,6 +108,14 @@ function App() {
   const [model, pick] = useState(localStorage.model ?? "")
   const [night, dark] = useState(localStorage.theme === "dark")
   const [sidebar, toggle] = useState(innerWidth > 760)
+  useEffect(() => {
+    const narrow = matchMedia("(max-width: 760px)")
+    const collapse = () => {
+      if (narrow.matches) toggle(false)
+    }
+    narrow.addEventListener("change", collapse)
+    return () => narrow.removeEventListener("change", collapse)
+  }, [])
   const [drop, menu] = useState(false)
   const [away, setAway] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null),

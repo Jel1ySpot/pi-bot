@@ -1,4 +1,5 @@
 import { agent } from "./agent"
+import { inbox } from "./inbox"
 import { consumer } from "./consumer"
 import { skills } from "./skills"
 import { mcp } from "./mcp"
@@ -61,6 +62,7 @@ const echo: Handler<"model.generate"> = async ({ messages, delta }, { signal }) 
 }
 const info = { api: 1 as const, version: "1.0.0", files: {} }
 export const builtins: Builtin[] = [
+  inbox,
   {
     manifest: {
       ...info,

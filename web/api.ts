@@ -7,6 +7,7 @@ export const extensionList = (plugins: PluginInfo[]) =>
     p.extensions.map((ext) => ({
       ...ext,
       plugin: p.manifest.id,
+      builtin: !p.source && !p.development,
       revision: p.revision!,
       key: p.manifest.id + "/" + ext.id,
     })),
