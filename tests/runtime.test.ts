@@ -29,6 +29,45 @@ const builtin = (id: string, setup: (c: Context) => void): Builtin => ({
   enabled: true,
   plugin: { setup },
 })
+test("bot discovery, optional receipts and successful delivery notifications", async () => {
+  let c!: Context
+  const sent: (Outgoing & { id?: string })[] = []
+  const app = new Runtime(temp(), [
+    builtin("adapter", (ctx) => {
+      ctx.bot("basic", () => {})
+      ctx.bot(
+        "full",
+        (m) => {
+          if (m.text === "bad") throw Error("not sent")
+          return { id: "42" }
+        },
+        { status: () => ({ online: true }), contacts: () => [{ channel: "1", name: "A" }] },
+      )
+    }),
+    builtin("consumer", (ctx) => {
+      c = ctx
+      c.on("bot.sent", (m) => {
+        sent.push(m)
+      })
+      c.use("bot.send", (m, next) => next({ ...m, text: m.text.trim() }))
+    }),
+  ])
+  try {
+    await app.start()
+    expect(await c.request("bot.status", { bot: "basic" })).toEqual({ contacts: false })
+    expect(await c.request("bot.contacts", { bot: "basic" })).toEqual([])
+    expect(await c.request("bot.status", { bot: "full" })).toEqual({ online: true, contacts: true })
+    expect(await c.request("bot.contacts", { bot: "full" })).toEqual([{ channel: "1", name: "A" }])
+    const outgoing = { bot: "full", channel: "1", text: " ok " }
+    await c.request("bot.send", outgoing)
+    await expect(c.request("bot.send", { ...outgoing, text: "bad" })).rejects.toThrow("not sent")
+    expect(sent).toEqual([{ ...outgoing, text: "ok", id: "42" }])
+    await app.plugins.disable("adapter")
+    await expect(c.request("bot.status", { bot: "full" })).rejects.toThrow()
+  } finally {
+    await app.close()
+  }
+})
 test("independent adapter, middleware, responder and provider", async () => {
   let receive!: (msg: Omit<Incoming, "bot">) => Promise<void>
   const sent: Outgoing[] = []

@@ -45,9 +45,19 @@ export type ModelRequest = Selection & {
   delta?: (text: string) => void
 }
 export type Address = { bot: string; channel: string; thread?: string }
+export type BotContact = Omit<Address, "bot"> & { name: string; kind?: "group" | "private" }
+export type BotStatus = { online?: boolean; name?: string; detail?: string; contacts: boolean }
+export type BotOptions = {
+  status?: () => Omit<BotStatus, "contacts">
+  contacts?: (signal: AbortSignal) => Maybe<BotContact[]>
+}
+export type BotSender = (message: Outgoing, meta: Meta) => Maybe<void | { id: string }>
 export type Incoming = Address & {
   id: string
   author: string
+  authorName?: string
+  channelName?: string
+  quote?: string
   text: string
   raw?: unknown
 }
@@ -88,6 +98,9 @@ export interface Events extends PluginEvents {
   "app.stopping": [Readonly<{ running: readonly string[] }>, void]
   "bot.message": [Received, void]
   "bot.send": [Outgoing, void]
+  "bot.sent": [Outgoing & { id?: string }, void]
+  "bot.status": [{ bot: string }, BotStatus]
+  "bot.contacts": [{ bot: string }, BotContact[]]
   "model.generate": [ModelRequest, string]
   "agent.run": [ModelRequest, string]
   "model.step": [StepRequest, StepResult]
@@ -279,7 +292,11 @@ export interface Context {
     transform: (draft: ContextDraft, meta: Meta) => Maybe<void | Message[]>,
     priority?: number,
   ): void
-  bot(id: string, send: Handler<"bot.send">): (message: Omit<Incoming, "bot">) => Promise<void>
+  bot(
+    id: string,
+    send: BotSender,
+    options?: BotOptions,
+  ): (message: Omit<Incoming, "bot">) => Promise<void>
   ui(extension: Extension): void
   action(name: string, fn: (body: unknown, signal: AbortSignal) => Maybe<unknown>): void
   dispose(fn: () => Maybe<void>): void

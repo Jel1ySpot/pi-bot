@@ -334,13 +334,33 @@ export class Runtime {
         )
         if (step) events.handle("model.step", step, accepts)
       },
-      bot: (bot, send) => {
+      bot: (bot, send, options) => {
         check(
           identifier.test(bot) && ![...this.live.values()].some((s) => s.bots.has(bot)),
           "无效或重复的 bot ID",
         )
         scope.bots.add(bot)
-        events.handle("bot.send", send, (v) => v.bot === bot)
+        const accepts = (v: { bot: string }) => v.bot === bot
+        events.handle(
+          "bot.status",
+          () => ({
+            ...options?.status?.(),
+            contacts: !!options?.contacts,
+          }),
+          accepts,
+        )
+        events.handle("bot.contacts", (_, meta) => options?.contacts?.(meta.signal) ?? [], accepts)
+        events.handle(
+          "bot.send",
+          async (message, meta) => {
+            const receipt = await send(message, meta)
+            // Observers must never turn an acknowledged send into a retry.
+            void events.emit("bot.sent", { ...message, id: receipt?.id }).catch(() => {
+              if (!signal.aborted) console.warn("bot.sent observer failed", bot)
+            })
+          },
+          accepts,
+        )
         return (message) => {
           const { channel, thread, id } = message
           return events.emit("bot.message", {
