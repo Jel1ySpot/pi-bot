@@ -17,18 +17,33 @@ for (const mode of ["auto", "legacy"] as const)
       const root = mkdtempSync(join(tmpdir(), "pi-mcp-"))
       const fixture = Buffer.from("export default {setup(){}}")
       const packages = new Packages(join(root, "packages"), async (url) =>
-        url.pathname.endsWith(".json")
+        url.pathname.endsWith("/marketplace/index.json")
           ? Buffer.from(
               JSON.stringify({
-                api: 1,
-                name: "demo",
-                id: "demo",
-                version: "1.0.0",
-                description: "",
-                files: { "plugin.js": sha(fixture) },
+                version: 1,
+                plugins: [
+                  {
+                    id: "demo",
+                    name: "Demo",
+                    description: "示例",
+                    tags: ["测试"],
+                    source: "https://raw.githubusercontent.com/org/repo/main/manifest.json",
+                  },
+                ],
               }),
             )
-          : fixture,
+          : url.pathname.endsWith(".json")
+            ? Buffer.from(
+                JSON.stringify({
+                  api: 1,
+                  name: "demo",
+                  id: "demo",
+                  version: "1.0.0",
+                  description: "",
+                  files: { "plugin.js": sha(fixture) },
+                }),
+              )
+            : fixture,
       )
       const app = await serve(root, 0, packages, key)
       const url = new URL("mcp", app.server.url)
@@ -89,6 +104,9 @@ for (const mode of ["auto", "legacy"] as const)
         await expect(call("chat.send", { text: 123 })).rejects.toThrow()
         expect(await call("chat.list")).toEqual([])
         const source = "https://raw.githubusercontent.com/org/repo/main/manifest.json"
+        expect(await call("plugins.marketplace", { query: "测试", refresh: true })).toMatchObject({
+          entries: [{ id: "demo", status: "available", source }],
+        })
         const { digest } = await call<{ digest: string }>("plugins.preview", { url: source })
         await call("plugins.install", { url: source, digest })
         await call("plugins.update", { id: "demo", digest })

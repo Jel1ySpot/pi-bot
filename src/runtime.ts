@@ -1,4 +1,5 @@
 import { localClient } from "./client"
+import { Catalog } from "./marketplace"
 import { message as rich, mediaSource } from "./segments"
 import { contextPipeline, extensions } from "./capabilities"
 import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
@@ -58,6 +59,7 @@ export class Runtime {
   readonly bus = new Bus()
   readonly db: Database
   readonly packages: Packages
+  private catalog: Catalog
   private definitions = new Map<string, Definition>()
   private live = new Map<string, Scope>()
   private errors = new Map<string, string>()
@@ -100,6 +102,7 @@ export class Runtime {
     this.root = resolve(path)
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
     this.packages = packages ?? new Packages(join(this.root, "packages"))
+    this.catalog = new Catalog(this.packages, this.shutdown.signal)
     this.db = new Database(join(this.root, "pi.sqlite"), { create: true })
     this.db.exec(`PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000;
    CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY, definition TEXT NOT NULL);
@@ -528,6 +531,7 @@ export class Runtime {
     }
   }
   private async fetchPackage(source: string, expected?: string, update?: string) {
+    const before = update ? this.definitions.get(update) : undefined
     const { manifest, digest } = await this.packages.preview(source)
     check(expected === undefined || expected === digest, "清单已变化，请重新确认")
     const id = manifest.id
@@ -535,6 +539,7 @@ export class Runtime {
     await this.lock(id, async () => {
       const old = this.definitions.get(id)
       check(update ? old?.source : !old, "插件已存在或不支持更新")
+      check(!update || before === old, "插件已变化，请重新确认")
       await this.packages.stage(source, manifest, digest)
       await this.applyBundle(manifest, digest, old, { source })
     })
@@ -773,6 +778,7 @@ export class Runtime {
           },
         ),
       ),
+    marketplace: (options) => this.catalog.search((id) => this.definitions.get(id), options),
     preview: (url) => this.packages.preview(url),
     install: (url, digest) => this.fetchPackage(url, digest),
     update: (id, url, digest) => this.fetchPackage(url ?? this.find(id).source ?? "", digest, id),

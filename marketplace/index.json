@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "id": "pi-bot-onebot",
+      "name": "OneBot v11",
+      "description": "连接兼容 OneBot v11 的服务，支持正向和反向 WebSocket。",
+      "tags": [
+        "适配器",
+        "QQ",
+        "OneBot",
+        "WebSocket",
+        "NapCat"
+      ],
+      "source": "https://raw.githubusercontent.com/Jel1ySpot/pi-bot-onebot/main/dist/manifest.json"
+    },
+    {
+      "id": "pi-bot-qbot",
+      "name": "QQ 官方机器人",
+      "description": "通过 QQ 开放平台扫码登录，接收私聊、群聊和频道消息。",
+      "tags": [
+        "适配器",
+        "QQ",
+        "QBot",
+        "扫码登录",
+        "Webhook",
+        "腾讯"
+      ],
+      "source": "https://raw.githubusercontent.com/Jel1ySpot/pi-bot-qbot/main/dist/manifest.json"
+    }
+  ]
+}

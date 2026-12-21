@@ -107,6 +107,7 @@ export function httpClient(base = "/api/", key?: string, onUnauthorized?: () => 
         return res.json()
       },
       list: () => json("plugins"),
+      marketplace: (options) => json("marketplace", options),
       preview: (url) => json("preview", { url }),
       async install(url, digest) {
         await run("install", { url, digest: digest ?? (await this.preview(url)).digest })

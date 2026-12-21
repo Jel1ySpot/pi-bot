@@ -131,6 +131,12 @@ function makeServer(client: Client, owner: AbortSignal, watch: Watch) {
   )
 
   tool("plugins.list", "列出插件和运行状态", {}, plugins.list)
+  tool(
+    "plugins.marketplace",
+    "搜索插件市场并检查可用更新，使用 source 和 latest.digest 确认安装或更新",
+    { query: z.string().max(120).optional(), refresh: z.boolean().optional() },
+    (options) => plugins.marketplace(options),
+  )
   tool("plugins.preview", "预览插件清单与摘要", { url: str }, (a) => plugins.preview(a.url))
   tool(
     "plugins.install",

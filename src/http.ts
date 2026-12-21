@@ -150,6 +150,8 @@ export async function handleApi(client: Client, route: string, req: Request) {
       return json(await client.call(id, b.name, b.payload))
     case "preview":
       return json(await plugins.preview(b.url))
+    case "marketplace":
+      return json(await plugins.marketplace({ query: b.query, refresh: b.refresh }))
     case "install":
       return json(await plugins.install(b.url, b.digest))
     case "update":

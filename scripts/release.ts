@@ -29,6 +29,7 @@ try {
     await pack("examples/" + plugin, join(tmp, "plugins", plugin))
   await collect(tmp, "**/*")
   await collect(".", "src/*.ts")
+  await collect(".", "marketplace/index.json")
   // Bundle the tool validator and MCP transports with their transitive dependencies.
   await Bun.build({
     entrypoints: ["src/deps.ts", "src/mcp-deps.ts"],

@@ -45,6 +45,7 @@ export function localClient(services: Services, signal: AbortSignal): Client {
       delete: bind(chat.delete),
     },
     plugins: {
+      marketplace: bind(plugins.marketplace),
       develop: bind(plugins.develop),
       rotateToken: bind(plugins.rotateToken),
       revokeToken: bind(plugins.revokeToken),

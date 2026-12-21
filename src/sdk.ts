@@ -377,7 +377,26 @@ export type PluginInfo = {
 export type DevelopmentKey = { id: string; token: string }
 export type DevelopmentBuild = { manifest: Manifest; files: Record<string, Uint8Array> }
 export type SyncResult = { id: string; digest: string; running: boolean }
+export type MarketListing = {
+  id: string
+  source: string
+  name: string
+  description: string
+  tags: string[]
+}
+export type MarketEntry = MarketListing & {
+  status: "available" | "installed" | "update" | "newer" | "conflict" | "unavailable"
+  installedVersion?: string
+  latest?: { version: string; digest: string }
+  error?: string
+}
+export type Marketplace = {
+  entries: MarketEntry[]
+  index: "github" | "cached" | "bundled"
+  checkedAt: number
+}
 export interface PluginManager {
+  marketplace(options?: { query?: string; refresh?: boolean }): Promise<Marketplace>
   develop(name: string): Promise<DevelopmentKey>
   rotateToken(id: string): Promise<DevelopmentKey>
   revokeToken(id: string): Promise<void>

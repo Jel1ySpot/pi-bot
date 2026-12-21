@@ -58,9 +58,9 @@ export function validate(m: Manifest) {
   )
   if (m.settings !== undefined) validateSettings(m.settings)
 }
-export type Download = (url: URL, limit: number) => Promise<Uint8Array>
-async function download(url: URL, limit: number) {
-  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20000) })
+export type Download = (url: URL, limit: number, signal?: AbortSignal) => Promise<Uint8Array>
+async function download(url: URL, limit: number, signal = AbortSignal.timeout(20000)) {
+  const res = await fetch(url, { redirect: "error", signal })
   check(res.ok && res.body, "下载失败 HTTP " + res.status)
   const bytes = new Bun.ArrayBufferSink()
   bytes.start()
@@ -77,8 +77,15 @@ export class Packages {
     readonly root: string,
     private read: Download = download,
   ) {}
-  async preview(source: string) {
-    const bytes = await this.read(sourceURL(source), 65536)
+  async marketIndex(signal: AbortSignal): Promise<unknown> {
+    const url = new URL(
+      "https://raw.githubusercontent.com/Jel1ySpot/pi-bot/main/marketplace/index.json",
+    )
+    const bytes = await this.read(url, 512 * 1024, signal)
+    return JSON.parse(new TextDecoder().decode(bytes))
+  }
+  async preview(source: string, signal?: AbortSignal) {
+    const bytes = await this.read(sourceURL(source), 65536, signal)
     const manifest = JSON.parse(new TextDecoder().decode(bytes)) as Manifest
     validate(manifest)
     return { manifest, digest: sha(bytes) }
