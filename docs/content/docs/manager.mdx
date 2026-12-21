@@ -33,3 +33,16 @@ await manager.enable(manifest.id)
 | `uninstall(id)` | 停止并删除外部安装包及配置 |
 
 变更方法返回 `Promise<void>`。内置插件允许启停、重载和配置。对同一 ID 的并发变更可能被拒绝，请串行等待每次操作完成。`enabled` 是保存的意图，`running` 表示初始化是否成功。
+
+## 开发插件
+
+服务端的 `ctx.plugins` 和两端的 `client.plugins` 均提供以下异步接口。参见 [Vite 调试流程](/docs/development)。
+
+| 签名 | 返回值和行为 |
+| --- | --- |
+| `develop(name)` | 创建待同步插件，返回 `{ id, token }`，拒绝占用已有 ID |
+| `push(token, { manifest, files })` | 按清单 ID 验证令牌并热更新，返回 `{ id, digest, running }`。这里的 `files` 将路径映射到 `Uint8Array`，清单内的 `files` 将路径映射到摘要 |
+| `rotateToken(id)` | 返回新的 `{ id, token }`，原令牌失效 |
+| `revokeToken(id)` | 撤销上传权限，保留当前版本和启停状态，返回 `void` |
+
+插件快照的 `development` 只提供令牌是否有效的 `authorized` 和最后成功同步的时间 `updatedAt`（Unix 毫秒，首次同步前缺省）。无法从列表取回令牌。开发插件使用 `push` 接收新版本，GitHub 来源的插件使用 `update`。

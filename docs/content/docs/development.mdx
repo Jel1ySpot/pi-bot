@@ -1,0 +1,64 @@
+---
+title: 用 Vite 调试插件
+description: 从工作台创建开发插件，用 npm 生成项目，保存时同步到正在运行的 Pi Bot。
+---
+
+## 领取令牌
+
+启动带 WebUI 的 Pi Bot，打开「插件 → 安装插件 → 开发调试」。填写插件名，例如 `my-plugin`，点击「创建并生成令牌」。工作台先创建一个「待同步」的插件，显示项目创建命令和两行配置。
+
+名称会转成小写，空白替换为连字符。如果结果不符合[插件 ID 规范](/docs/manifest)，宿主会生成 `dev-` 开头的 ID。请使用弹窗给出的命令。新项目目录、清单 ID 和令牌指向同一个插件。清单中的 `name` 默认沿用创建时的名字，可以改为其他显示名称。
+
+**先复制配置再关闭弹窗。** 宿主只保存令牌摘要。令牌可替换该插件的代码，代码以宿主进程权限运行，能读取本机数据。只在可信环境中调试，不要把令牌写进源代码、资源、截图或版本库。建议使用单独的 `--data_path` 调试。
+
+## 创建项目
+
+在 WSL 中准备 Node.js 22.12 或更高版本和 npm。保持 Pi Bot 运行。在准备存放项目的父目录执行以下命令。示例使用默认端口，其他端口请直接复制工作台的命令。
+
+```bash
+npm create --registry=http://127.0.0.1:3210/npm/ pi-bot-plugin@latest -- my-plugin
+cd my-plugin
+npm install
+```
+
+按 npm 提示确认运行 `create-pi-bot-plugin`。这条命令从当前 Pi Bot 获取模板和配套 SDK。`--registry` 只对这条创建命令生效，安装 Vite 等依赖仍使用自己的 npm 源。请勿全局修改 npm 源。脚手架会拒绝覆盖已有目录。
+
+将弹窗第 2 步复制到项目的 `.env.local`，覆盖初始值。
+
+```dotenv
+PI_BOT_URL=http://127.0.0.1:3210
+PI_BOT_TOKEN=替换为刚生成的令牌
+```
+
+```bash
+npm run dev
+```
+
+终端显示「已热加载」后，在 Pi Bot 侧栏打开 `my-plugin`。模板没有单独的预览网站。你看到的就是宿主里实际运行的插件。
+
+## 试一次热更新
+
+1. 修改 `src/index.ts` 中 `ctx.action("hello", ...)` 的返回文本并保存，观察已经打开的插件页。
+2. 修改 `assets/tip.txt`，页面底部的文本也会更新。
+3. 修改 `mount`，在浏览器开发者工具中观察 DOM 或借助内嵌的源码映射设置断点。`setup` 和事件处理在 Bun 进程运行，服务端日志请看 Pi Bot 终端。
+
+Vite 监听 `src/`、`assets/`、`manifest.json`、`vite.config.mjs` 和 `.env.local`。每次成功构建都上传完整的单文件 ESM 和资源。宿主检查 ID、令牌、路径、文件大小与 SHA-256 后再切换运行版本。首次同步自动启用，之后保留启停状态和兼容的配置。停用期间可以继续同步，重新启用才会执行新版本。
+
+构建错误会留在开发终端，保存修复后会再次同步。运行中的插件若在 `setup` 抛错，宿主会尝试恢复上一个版本。已经发送的消息等外部操作无法撤回。用 `ctx.dispose` 关闭连接，在 `mount` 返回清理函数，避免重载时重复监听。参见[生命周期](/docs/lifecycle)和[浏览器扩展](/docs/webui)。
+
+## 更换令牌与结束调试
+
+按 Ctrl+C 停止监听。已同步的插件会保留在宿主上。插件列表里的钥匙按钮可以重新生成或撤销令牌，旧令牌随即失效，正在运行的版本继续工作。重新生成后只需替换 `.env.local` 的两行配置。要停止执行可停用插件，要移除开发插件及其配置则使用卸载。
+
+## 构建发布版本
+
+```bash
+npm run check
+npm run build
+```
+
+正式构建检查 TypeScript 类型，输出 `dist/manifest.json`、`dist/plugin.js` 和 `dist/assets/`，关闭内嵌源码映射。只将这些产物用于 [GitHub 安装](/docs/publish)。同一宿主中插件 ID 唯一，可用另一份数据目录测试发布包。
+
+## 自己写同步工具
+
+可以直接用[插件管理器](/docs/manager)的 `push`。独立进程也可向 `POST /api/dev/push` 发送 `multipart/form-data`，请求头包含 `X-Pi: 1` 和 `Authorization: Bearer <令牌>`。`manifest` 为 JSON 文本，其余各项键名是 `plugin.js` 或 `assets/` 下的相对路径，值为文件。清单 `files` 必须包含每个文件的 SHA-256 十六进制摘要。清单上限 64 KiB，最多 64 个文件，合计不超过 16 MiB。成功返回 `id`、`digest` 和 `running`。开发令牌仅用于校验上传目标，不能替代整个管理接口的访问控制。保留宿主默认的回环地址监听。

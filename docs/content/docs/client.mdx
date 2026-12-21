@@ -31,6 +31,7 @@ export async function ask(client: Client, text: string) {
 | `models()` | 已就绪的完整模型 ID 列表 |
 | `capabilities()` | [Skill 和工具目录](/docs/capabilities)，含完整 ID、来源、版本、说明及工具参数结构 |
 | `plugins` | 提供[插件管理器](/docs/manager)的全部方法，包括异步 `list()` |
+| `watchPlugins(onChange, signal)` | 建立订阅时通知一次，插件状态变动后再次通知。回调不携带快照，按需重新读取 `plugins.list()`。取消信号结束订阅，连接错误由调用方决定是否重连 |
 | `settings` | [列出、读取、更新和重置](/docs/settings)应用及插件配置 |
 | `call<T>(pluginId, action, payload?)` | 调用已运行插件通过 `ctx.action` 注册的操作，超时 30 秒 |
 

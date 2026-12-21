@@ -39,4 +39,4 @@ export default {
 
 `api.conversation` 给出当前会话 ID，新会话开始前可能为空。消息插槽有 `api.message`。`api.insert(text)` 追加草稿，`api.asset("help.txt")` 返回当前版本的资源地址。`api.call(name, payload)` 调用同一插件注册的操作并返回 JSON。
 
-页面每五秒同步一次插件列表，管理页操作后立即同步。切换会话、重载或卸载可能触发卸载组件。完整示例位于 `examples/notes`。
+工作台通过 `client.watchPlugins` 订阅插件变化，收到通知后重新读取状态，前台每五秒再核对一次。切换会话、重载或卸载可能触发组件清理。用 [Vite 调试插件](/docs/development) 时，保存后可以直接在当前页面观察效果。完整示例位于 `examples/notes`。

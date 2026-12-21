@@ -6,7 +6,7 @@
 
 ## 从发布包运行
 
-在 x64 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.1.0`。包内提供当前平台的原生依赖和构建好的 WebUI，无需再安装 npm 依赖。其他平台请从源码构建。
+在 x64 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.2.0`。包内提供当前平台的原生依赖和构建好的 WebUI，无需再安装 npm 依赖。其他平台请从源码构建。
 
 ```bash
 bun src/main.ts --data_path "$HOME/.local/share/pi-bot" --port 3210
@@ -38,6 +38,18 @@ bun run dev --data_path "$HOME/.local/share/pi-bot"
 首次发布前执行 `bun install --cwd docs --frozen-lockfile` 安装文档依赖。`bun run release` 先做类型检查和测试，再生成带校验文件的 ZIP。压缩包包含 Bun 服务端源码、构建好的前端与文档、说明、依赖许可、插件打包脚本和示例插件。
 
 ## 开发插件
+
+打开「插件 → 安装插件 → 开发调试」，输入 `my-plugin`，复制弹窗里的命令和配置。在 WSL 使用 Node.js 22.12+ 和 npm 执行以下步骤。
+
+```bash
+npm create --registry=http://127.0.0.1:3210/npm/ pi-bot-plugin@latest -- my-plugin
+cd my-plugin
+# 将弹窗里的 PI_BOT_URL 和 PI_BOT_TOKEN 写入 .env.local
+npm install
+npm run dev
+```
+
+当前 Pi Bot 实例提供模板和 SDK。保存源码或资源后，Vite 会将新版本发送到宿主，工作台自动重载扩展。插件拥有宿主权限，请保护令牌。调试、撤销令牌和正式打包见 [Vite 开发指南](docs/content/docs/development.mdx)。
 
 参考[架构与维护指南](AGENTS.md)和[共享 Client API](docs/content/docs/client.mdx)。服务端插件的 `ctx.client`、浏览器组件的 `api.client` 和 WebUI 使用同一个异步接口，覆盖聊天、模型、插件管理、统一配置与插件操作。`await ctx.client.settings.list()` 列出应用及所有插件的脱敏配置。只运行机器人时执行 `bun src/main.ts --headless --data_path "$HOME/.local/share/pi-bot"`，不需要前端资源或 HTTP 服务。
 
