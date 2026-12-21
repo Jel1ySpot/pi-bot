@@ -1,0 +1,11 @@
+{
+  "api": 1,
+  "id": "telegram",
+  "name": "Telegram",
+  "version": "1.0.0",
+  "description": "接收指定用户的文本消息，支持普通回复与引用。",
+  "settings": {
+    "token": { "label": "Bot Token", "secret": true, "required": true },
+    "allow": { "label": "允许的用户 ID（逗号分隔）", "required": true }
+  }
+}
