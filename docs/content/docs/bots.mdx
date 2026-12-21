@@ -41,6 +41,6 @@ ctx.on("bot.message", async (m, {signal}) => {
 
 ## Telegram 示例
 
-分别打包 `examples/telegram` 和 `examples/responder`，先启用应答插件。给 Telegram 配置 Bot Token 和允许的用户数字 ID，停用已有 webhook，并保证只有一个进程轮询该 Token。启动适配器后，从白名单账户私聊发送 `/ask 你好`。应答配置中的 `quote` 设为 `no` 即可取消引用。
+分别打包 `examples/telegram` 和 `examples/responder`，先启用应答插件。给 Telegram 配置 Bot Token 和允许的用户数字 ID，停用已有 webhook，并保证只有一个进程轮询该 Token。启动适配器后，从白名单账户私聊发送 `/ask 你好`。在应答插件设置里关闭「引用原消息」即可取消引用。支持按用户的多轮对话，`/reset` 清空上下文。
 
 示例使用 [Telegram Bot API](https://core.telegram.org/bots/api#getupdates) 长轮询，只处理文本。处理失败会记录更新编号并前移游标，避免阻塞后续消息。进程中断可能导致重复投递，涉及外部写入时应按消息 ID 去重。

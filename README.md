@@ -4,7 +4,7 @@
 
 ## 从发布包运行
 
-在 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.1.0`。包内已构建好 WebUI，无需再安装 npm 依赖。
+在 x64 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.1.0`。包内提供当前平台的 OMP 原生依赖和构建好的 WebUI，无需再安装 npm 依赖。其他平台请从源码构建。
 
 ```bash
 bun src/main.ts --data_path "$HOME/.local/share/pi-bot" --port 3210
@@ -12,7 +12,7 @@ bun src/main.ts --data_path "$HOME/.local/share/pi-bot" --port 3210
 bun docs/serve.ts
 ```
 
-访问 [Pi Bot](http://127.0.0.1:3210)。默认的 `local/echo` 只回显消息。打开「模型 → 配置服务」，填写兼容接口、密钥和模型名称，保存后选中目标模型。地址需含版本路径，程序会在末尾追加 `/chat/completions`。API 密钥可留空以连接本地服务。
+访问 [Pi Bot](http://127.0.0.1:3210)。默认的 `local/echo` 只回显消息。打开「模型 → 配置服务 → 添加提供方」，选择 OMP 预设或自定义地址和 API 格式。确认目标服务后填写密钥，选择模型并保存。支持并用多个提供方、自动获取模型列表和高级生成参数。专用平台的授权或外部运行时需要另行准备。
 
 **信任边界**。仅监听 IPv4 回环地址，无多用户认证。请勿直接对公网开放。插件代码和宿主拥有相同的文件、网络及插件管理权限。清单摘要和文件校验不能代替代码审查。密钥在 SQLite 中明文保存，请限制数据目录权限，停机后整体备份。每个目录同时只能由一个实例使用。
 
@@ -66,4 +66,5 @@ bun serve.ts
 - [开发起步](docs/content/docs/first.mdx) · [GitHub 发布](docs/content/docs/publish.mdx)
 - [适配器与消息](docs/content/docs/bots.mdx) · [事件与中间件](docs/content/docs/events.mdx)
 - [生命周期](docs/content/docs/lifecycle.mdx) · [WebUI 扩展](docs/content/docs/webui.mdx)
+- [递归配置和类型推导](docs/content/docs/settings.mdx) · [会话上下文](docs/content/docs/memory.mdx) · [定时任务](docs/content/docs/schedule.mdx)
 - [Context](docs/content/docs/context.mdx) · [PluginManager](docs/content/docs/manager.mdx) · [Manifest](docs/content/docs/manifest.mdx)

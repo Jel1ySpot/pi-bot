@@ -28,6 +28,8 @@ try {
     await pack("examples/" + plugin, join(tmp, "plugins", plugin))
   await collect(tmp, "**/*")
   await collect(".", "src/*.ts")
+  // Ship OMP's Bun sources and the native module for the release host.
+  await collect(".", "node_modules/@oh-my-pi/**/*")
   await collect(".", "scripts/pack.ts")
   await collect(".", "examples/**/*")
   await collect(".", "docs/content/docs/*")

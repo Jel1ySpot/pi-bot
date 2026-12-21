@@ -1,0 +1,73 @@
+---
+title: 递归配置与类型推导
+description: 用同一份 Schema 描述表单、校验规则和 TypeScript 类型。
+---
+
+## 在插件中注册
+
+```ts
+import { defineSettings, type InferSettings, type Plugin } from "../../src/sdk"
+
+const fields = defineSettings({
+  routes: {
+    type: "array", label: "路由", max: 20,
+    items: {
+      type: "object", label: "规则",
+      properties: {
+        enabled: { type: "boolean", label: "启用", default: true },
+        mode: { type: "select", label: "模式", options: ["echo", "ai"] },
+        model: {
+          label: "模型", required: true,
+          when: { key: "mode", equals: "ai" },
+        },
+        count: { type: "number", label: "历史条数", min: 1, max: 80, default: 20 },
+        tags: { type: "array", label: "标签", items: { label: "标签名" } },
+      },
+    },
+  },
+})
+type Config = InferSettings<typeof fields>
+
+export default {
+  setup(ctx) {
+    const config = ctx.settings.register(fields, ({ routes }) => {
+      if (routes.some(r => !Number.isInteger(r.count))) {
+        throw Error("历史条数必须是整数")
+      }
+    })
+    for (const route of config.routes) {
+      if (!route.enabled || route.mode !== "ai") continue
+      console.log(route.model, route.tags.length)
+    }
+  },
+} satisfies Plugin
+```
+
+`config.routes` 自动推导为对象数组。`mode` 为 `"echo" | "ai"`，`count` 为数字，`enabled` 为布尔值，`tags` 为字符串数组。直接传对象字面量给 `register` 也能推导。拆分定义时用 `defineSettings` 保留字面量。仅从远程 JSON 下载的未知字段无法在编译期推断。
+
+## 读取和更新
+
+`ctx.settings.register(schema, validate?)` 在 setup 期同步返回解析结果。注册的顶层键不能和其他注册或清单字段重名。动态表单首次执行 setup 后可见。静态字段写在 `manifest.settings` 中，使用 `ctx.values` 读取结构化数据；旧的 `ctx.config` 是字符串映射，复杂字段编码为 JSON。
+
+`ctx.plugins.configure(id, changes)` 合并顶层字段，数组和对象应提交完整替换值。运行中的插件会在新作用域执行校验和初始化，失败则尝试恢复旧配置。自定义校验是同步函数，失败请抛出不含密钥的错误。
+
+## 字段
+
+| 选项 | 说明 |
+| --- | --- |
+| `type` | 默认 text，还支持 textarea、select、number、boolean、object、array |
+| `label` / `description` / `placeholder` | 标签、说明、输入提示 |
+| `default` | 标量默认值。对象递归取默认值，数组默认空 |
+| `options` | 非空字符串列表，适用于 select |
+| `items` / `properties` | 数组元素字段 / 对象子字段映射 |
+| `min` / `max` | 数值范围或数组长度范围 |
+| `required` | 非空文本或非空数组 |
+| `when` | 比较同层字段与 equals，隐藏项不执行必填检查，解析时恢复默认值 |
+| `secret` | 密钥输入，不接受默认值。管理端只拿到保留标记，传空串清除 |
+| `bind` | 与密钥绑定的同层字段名列表，例如地址和 API 格式。绑定项改变后旧标记失效 |
+| `presets` | 下拉选项到同层草稿值的映射，切换预设时批量填入 |
+| `discover` | 字符串数组可配置 action 和 depends。操作接收指定同层字段，返回 `{ids: string[], live: boolean}` |
+
+## 自定义表单逻辑
+
+`ctx.ui({ id: "controls", title: "快捷设置", slot: "settings" })` 会把组件挂在设置表单下方。运行中的外部插件在 mount 中通过 `api.settings?.get("routes")` 读取草稿、`api.settings?.set("routes", [])` 清空路由，最后由用户点击保存。自定义按钮须设置 `type="button"`。浏览器无法通过设置 API 读取已保存的明文密钥。

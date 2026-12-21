@@ -29,7 +29,7 @@ await manager.enable(manifest.id)
 | `enable(id)` | 加载并保存启用状态 |
 | `disable(id)` | 取消作用域并停用 |
 | `reload(id)` | 重载已启用的本地副本 |
-| `configure(id, values)` | 合并字符串设置，运行中的插件重新初始化 |
+| `configure(id, values)` | 合并顶层设置，数组和对象整体替换，运行中的插件重新初始化 |
 | `uninstall(id)` | 停止并删除外部安装包及配置 |
 
 变更方法返回 `Promise<void>`。内置插件允许启停、重载和配置。对同一 ID 的并发变更可能被拒绝，请串行等待每次操作完成。`enabled` 是保存的意图，`running` 表示初始化是否成功。

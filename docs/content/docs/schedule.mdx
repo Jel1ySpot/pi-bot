@@ -1,0 +1,40 @@
+---
+title: 定时与延迟任务
+description: 区分作用域内回调和可以跨重启的命名任务。
+---
+
+## 临时回调
+
+```ts
+const cancel = ctx.scheduler.after(30_000, async signal => {
+  await ctx.emit("report.refresh", {}, signal)
+})
+ctx.scheduler.at(new Date("2030-01-01T08:00:00+08:00"), () => {
+  console.log("到达指定时间")
+})
+// 提前取消时调用 cancel()
+```
+
+`after` 接受非负整数毫秒，`at` 接受 Date 或 Unix 毫秒时间戳。两者都返回取消函数。回调为一次性，插件停用、重载或进程退出会取消尚未执行的临时回调。已进入的回调需自行处理 signal。
+
+## 跨重启任务
+
+```ts
+ctx.scheduler.register("remind", async (payload, signal) => {
+  if (!payload || typeof payload !== "object" || !("channel" in payload)) return
+  await ctx.request("bot.send", {
+    bot: "tg", channel: String(payload.channel), text: "时间到了",
+  }, signal)
+})
+ctx.on("bot.message", async m => {
+  if (m.bot !== "tg" || m.text !== "/timer") return
+  const id = ctx.scheduler.schedule("remind", Date.now() + 60000, {
+    channel: m.channel,
+  })
+  await m.reply("已设置提醒 " + id)
+})
+```
+
+每次 setup 注册处理器。`schedule(name, when, payload?)` 持久化任务并返回 ID。参数必须可 JSON 序列化。`list()` 返回本插件等待中的任务元数据，`cancel(id)` 移除等待任务并返回是否成功。
+
+停用期间保留命名任务。重新启用且注册同名处理器后，逾期任务会尽快执行。卸载会删除待执行任务。运行时在调用处理器前原子删除任务，避免重启重复发送。处理失败或删除后进程崩溃不会自动重试，重要业务需自行记录结果并安排重试。

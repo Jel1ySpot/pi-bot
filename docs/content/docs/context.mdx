@@ -9,7 +9,10 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | --- | --- |
 | `id` | 当前插件 ID |
 | `signal` | 作用域停止时取消的 AbortSignal |
-| `config` | 只读字符串映射，包含默认值和当前插件的密钥 |
+| `config` / `values` | 清单设置的字符串映射 / 结构化设置 |
+| `settings.register` | [类型推导、校验与自定义表单](/docs/settings) |
+| `memory` | [会话历史、生成、裁剪与摘要](/docs/memory) |
+| `scheduler` | [延迟、定时与持久化任务](/docs/schedule) |
 | `dataPath` | 当前插件可用的绝对路径 |
 | `get<T>(key)` | 读取 JSON 值，缺失时返回 undefined |
 | `set(key, value)` | 同步持久化 JSON 可序列化值 |

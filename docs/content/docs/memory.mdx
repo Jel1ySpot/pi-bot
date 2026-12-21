@@ -1,0 +1,46 @@
+---
+title: 会话上下文
+description: 按插件和会话持久化历史，串行处理同一路消息。
+---
+
+## 带历史的机器人
+
+```ts
+ctx.on("bot.message", async (message, {signal}) => {
+  const session = ctx.memory.forMessage(message)
+  if (message.text === "/reset") return session.clear()
+  const text = await session.generate(message.text, {
+    model: "local/echo", system: "用中文回答", maxMessages: 24, signal,
+  })
+  await session.trim({maxMessages: 40})
+  await message.reply(text)
+})
+```
+
+默认以机器人、频道、线程和用户区分会话。`ctx.memory.forMessage(message, "channel")` 在同一线程的用户之间共享上下文，群聊使用前需考虑信息披露。`ctx.memory.open(key)` 使用插件自定义命名空间。
+
+## Conversation API
+
+| 方法 | 行为 |
+| --- | --- |
+| `history(limits?)` | 同步读取已提交的历史副本，省略参数时返回完整历史 |
+| `append(...messages)` / `replace(messages)` | 追加或替换 |
+| `generate(text, options)` | 调用 model.generate，成功后一起保存用户和助手消息 |
+| `trim(limits)` | 仅保留窗口内的消息，永久移除其余历史 |
+| `summarize({model, keep, ...})` | 用模型概括较早的历史，存为系统摘要。默认至少保留最后六条，可能多留一条以保持问答配对 |
+| `clear()` | 清空会话 |
+
+写操作均返回 Promise。同一作用域同一会话内的写入排队执行。`system` 只加入本次 generate，不写入历史。可传 `options`、`signal` 和 `delta`。请勿在处理某个 generate 的中间件中等待写回同一会话。摘要会把早期对话发往所选模型，需先确认数据可以共享。
+
+## 修改 WebUI 上下文
+
+```ts
+ctx.use("chat.send", (req, next) => next({
+  ...req,
+  messages: ctx.memory.window(req.messages, {
+    maxMessages: 20, maxChars: 16000,
+  }),
+}))
+```
+
+`window` 保留开头的系统消息并从最新消息向前取连续后缀，不修改原数组。默认上限 80 条、128000 个 UTF-16 代码单元。字符预算并非模型 token 数。WebUI 历史和插件会话分开保存，后者每条会话序列化上限为 400 万个代码单元。
