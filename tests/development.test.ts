@@ -27,7 +27,9 @@ test("the npm initializer serves only the versioned template and matching SDK", 
     expect("sha512-" + createHash("sha512").update(bytes).digest("base64")).toBe(dist.integrity)
     const files = await new Bun.Archive(bytes).files()
     expect([...files.keys()].sort()).toEqual(
-      [...scaffoldFiles, "sdk/sdk.ts", "sdk/settings.ts"].map((path) => "package/" + path).sort(),
+      [...scaffoldFiles, "sdk/sdk.ts", "sdk/settings.ts", "sdk/segments.ts"]
+        .map((path) => "package/" + path)
+        .sort(),
     )
     expect(await files.get("package/sdk/sdk.ts")?.text()).toBe(await Bun.file("src/sdk.ts").text())
     expect(await files.get("package/template/gitignore")?.text()).toContain(".env*")

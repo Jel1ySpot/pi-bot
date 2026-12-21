@@ -1,4 +1,5 @@
 import { localClient } from "./client"
+import { message as rich, mediaSource } from "./segments"
 import { contextPipeline, extensions } from "./capabilities"
 import type { Settings, Values, SettingsManager } from "./sdk"
 import { appSchema } from "./settings"
@@ -346,13 +347,39 @@ export class Runtime {
           () => ({
             ...options?.status?.(),
             contacts: !!options?.contacts,
+            ...(options?.members ? { members: true } : {}),
           }),
           accepts,
         )
         events.handle("bot.contacts", (_, meta) => options?.contacts?.(meta.signal) ?? [], accepts)
         events.handle(
+          "bot.expand",
+          ({ part, ...address }, meta) => {
+            check(options?.expand && part.expandable, "无法展开此消息")
+            return options.expand(part, address, meta.signal)
+          },
+          accepts,
+        )
+        events.handle(
+          "bot.members",
+          (address, meta) => options?.members?.(address, meta.signal) ?? [],
+          accepts,
+        )
+        events.handle(
+          "bot.media",
+          async ({ part, ...address }, meta) => {
+            const src =
+              options?.media && part.ref
+                ? await options.media(part, address, meta.signal)
+                : part.src
+            return mediaSource(src, part.type)
+          },
+          accepts,
+        )
+        events.handle(
           "bot.send",
           async (message, meta) => {
+            if (message.segments) message = { ...message, ...rich(message.segments) }
             const receipt = await send(message, meta)
             // Observers must never turn an acknowledged send into a retry.
             void events.emit("bot.sent", { ...message, id: receipt?.id }).catch(() => {
@@ -361,17 +388,18 @@ export class Runtime {
           },
           accepts,
         )
-        return (message) => {
+        return async (message) => {
           const { channel, thread, id } = message
           return events.emit("bot.message", {
             ...message,
+            ...(message.segments ? rich(message.segments) : {}),
             bot,
-            reply: (text, options) =>
+            reply: (content, options) =>
               events.request("bot.send", {
                 bot,
                 channel,
                 thread,
-                text,
+                ...(typeof content === "string" ? { text: content } : rich(content)),
                 quote: options?.quote ? id : undefined,
               }),
           })

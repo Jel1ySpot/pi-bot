@@ -1,4 +1,14 @@
-/** API v1. Use type-only imports so your plugin ships as one ESM bundle. */
+import type {
+  Segment,
+  MediaSegment,
+  Member,
+  Face,
+  CustomSegment,
+  SegmentForm,
+  ExpandedMessage,
+} from "./segments"
+export * from "./segments"
+/** API v1. */
 export type Message = { role: "system" | "user" | "assistant"; content: string }
 export type WindowOptions = { maxMessages?: number; maxChars?: number }
 export type Generation = Omit<ModelRequest, "messages"> &
@@ -46,10 +56,24 @@ export type ModelRequest = Selection & {
 }
 export type Address = { bot: string; channel: string; thread?: string }
 export type BotContact = Omit<Address, "bot"> & { name: string; kind?: "group" | "private" }
-export type BotStatus = { online?: boolean; name?: string; detail?: string; contacts: boolean }
+export type BotStatus = {
+  online?: boolean
+  name?: string
+  detail?: string
+  contacts: boolean
+  segments?: Segment["type"][]
+  faces?: Face[]
+  members?: boolean
+  standalone?: Segment["type"][]
+  forms?: SegmentForm[]
+  mediaOptions?: Partial<Record<MediaSegment["type"], Record<string, string>>>
+}
 export type BotOptions = {
   status?: () => Omit<BotStatus, "contacts">
   contacts?: (signal: AbortSignal) => Maybe<BotContact[]>
+  members?: (address: Address, signal: AbortSignal) => Maybe<Member[]>
+  media?: (part: MediaSegment, address: Address, signal: AbortSignal) => Maybe<string>
+  expand?: (part: CustomSegment, address: Address, signal: AbortSignal) => Maybe<ExpandedMessage[]>
 }
 export type BotSender = (message: Outgoing, meta: Meta) => Maybe<void | { id: string }>
 export type Incoming = Address & {
@@ -59,11 +83,12 @@ export type Incoming = Address & {
   channelName?: string
   quote?: string
   text: string
+  segments?: Segment[]
   raw?: unknown
 }
-export type Outgoing = Address & { text: string; quote?: string }
+export type Outgoing = Address & { text: string; quote?: string; segments?: Segment[] }
 export type Received = Incoming & {
-  reply(text: string, options?: { quote?: boolean }): Promise<void>
+  reply(content: string | readonly Segment[], options?: { quote?: boolean }): Promise<void>
 }
 export type LifecycleReason =
   | "boot"
@@ -101,6 +126,9 @@ export interface Events extends PluginEvents {
   "bot.sent": [Outgoing & { id?: string }, void]
   "bot.status": [{ bot: string }, BotStatus]
   "bot.contacts": [{ bot: string }, BotContact[]]
+  "bot.members": [Address, Member[]]
+  "bot.expand": [Address & { part: CustomSegment }, ExpandedMessage[]]
+  "bot.media": [Address & { part: MediaSegment }, string]
   "model.generate": [ModelRequest, string]
   "agent.run": [ModelRequest, string]
   "model.step": [StepRequest, StepResult]

@@ -21,7 +21,7 @@ await mkdir(dir)
 await cp(from, dir, { recursive: true })
 await rename(join(dir, "gitignore"), join(dir, ".gitignore"))
 await mkdir(join(dir, "pi-bot"))
-for (const file of ["sdk.ts", "settings.ts"])
+for (const file of ["sdk.ts", "settings.ts", "segments.ts"])
   await copyFile(join(sdk, file), join(dir, "pi-bot", file))
 const json = async (file, value) =>
   writeFile(join(dir, file), JSON.stringify(value, null, 2) + "\n")

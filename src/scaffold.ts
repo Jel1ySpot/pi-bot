@@ -22,7 +22,7 @@ async function pack() {
   for (const file of scaffoldFiles) {
     files["package/" + file] = Bun.file(join(root, file))
   }
-  for (const file of ["sdk.ts", "settings.ts"])
+  for (const file of ["sdk.ts", "settings.ts", "segments.ts"])
     files["package/sdk/" + file] = Bun.file(join(import.meta.dir, file))
   const bytes = await new Bun.Archive(files, { compress: "gzip" }).bytes()
   const shasum = createHash("sha1").update(bytes).digest("hex")
