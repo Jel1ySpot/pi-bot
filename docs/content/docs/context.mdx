@@ -9,6 +9,10 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | --- | --- |
 | `id` | 当前插件 ID |
 | `signal` | 作用域停止时取消的 AbortSignal |
+| `client` | [插件和工作台共用的异步接口](/docs/client) |
+| `chat` | 与 Client.chat 共用服务，除 send 和 retry 外均为同步方法 |
+| `call<T>(id, action, payload?)` | 调用其他插件注册的操作 |
+| `settings.list/get/update/reset` | [统一配置管理](/docs/settings)，list 和 get 同步返回 |
 | `config` / `values` | 清单设置的字符串映射 / 结构化设置 |
 | `settings.register` | [类型推导、校验与自定义表单](/docs/settings) |
 | `memory` | [会话历史、生成、裁剪与摘要](/docs/memory) |
@@ -36,6 +40,7 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | `bot.send` | request | Outgoing | void |
 | `model.generate` | request | ModelRequest | string |
 | `chat.send` | request | ModelRequest 加 conversation | string |
+| `settings.changed` | emit | id、operation、revision | void |
 
 ```ts
 type Message = {role: "system" | "user" | "assistant"; content: string}

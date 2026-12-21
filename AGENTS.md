@@ -1,0 +1,51 @@
+# Pi Bot 架构与维护指南
+
+Pi Bot 是 Bun + TypeScript 的单用户插件宿主。开发、验证和打包在 WSL 中进行。宿主负责稳定的协议、作用域、存储和调度。模型、平台接入、对话策略和业务逻辑用插件实现。修改架构时同步更新本文件、`src/sdk.ts` 和 `docs/content/docs/` 下的中文文档。
+
+## 依赖方向
+
+```text
+服务端插件 setup(ctx) ── ctx.client ── localClient ───┐
+                                                    ├─ Runtime / Chat / Settings / Plugins
+WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘           │
+                                                           Bus ⇄ 插件
+```
+
+- `src/sdk.ts` 定义插件、事件、配置推导、会话与异步 `Client` 契约。服务端插件拿到 `ctx.client`，浏览器插件拿到 `api.client`，WebUI 使用同一接口。插件还可用同步查询等进程内便捷方法。
+- `src/client.ts` 绑定实际服务与调用者的取消信号。`src/http.ts` 将允许的请求委托给 Client，负责响应编码和取消。`src/remote.ts` 把 fetch 和 NDJSON 解码封装成 Client。新增业务能力先定义公共接口，再接入本地和 HTTP 两端，为两端跑同一份契约测试。
+- `src/runtime.ts` 可以直接构造、启动和关闭，不依赖 HTTP、React 或构建后的页面。`src/main.ts` 解析参数，`src/server.ts` 组装默认实例、监听回环地址并提供静态资源。禁止在核心服务中构造 HTTP 响应、读取 DOM 或维护页面路由。
+- `web/api.ts` 是前端接入点。组件通过 Client 调用业务操作。页面导航、主题、草稿、选中状态属于浏览器。插件通过 `ctx.ui` 声明扩展，`web/extensions.tsx` 按插件运行版本加载同一份 ESM 的 `mount`，切换时清理挂载点。浏览器可调用插件的 `action`，服务端必须校验参数。
+
+## 事件与消息流
+
+- `src/bus.ts` 为每个插件创建独立作用域。只有 setup 成功的监听器参与分发。`emit/on` 并行广播，所有监听器结束后汇总异常。`request/handle` 选择按注册顺序第一个接受数据的处理器。两者都先走 `use` 中间件，优先级高的在外层，`next(replacement?)` 最多调用一次。
+- 传播 `meta.signal` 给嵌套请求和外部 I/O。事件默认超时 180 秒。取消不会强制终止忽略信号的第三方代码。
+- `ctx.bot(id, send)` 返回接收函数。适配器归一化外部消息后广播 `bot.message`。业务插件可请求 `model.generate` 后调用 `msg.reply(text, { quote: true })`。回复通过 `bot.send` 按 bot ID 路由，保留频道和话题。参见 `examples/telegram` 和 `examples/responder`。
+- `src/chat.ts` 统一持久化会话、限制单会话并发、处理停止与重试。发送经 `chat.send` → 内置 Chat 插件 → `model.generate`。中间件可修改请求和结果。流式回调只传增量，最终返回完整文本。仅完成的消息进入后续上下文。
+- `src/builtins.ts` 提供默认 Chat、本地回显和独立 OpenAI 兼容服务。`src/providers.ts` 与 `src/discovery.ts` 负责模型目录、自定义服务、模型发现和高级参数。模型 ID 按首个斜线拆分为 `provider/modelname`，提供方 ID 全局唯一。新增格式检查模型库的 KnownApi 覆盖和离线测试。
+
+## 插件生命周期与数据
+
+- `src/packages.ts` 校验 GitHub Raw HTTPS 清单、文件路径、大小和 SHA-256。每个目录只有 `manifest.json`、单个 `plugin.js` 和可选 `assets/`。预览后绑定清单摘要，安装默认停用。插件与宿主同权限，只加载可信代码。
+- Runtime 区分持久化定义与当前运行作用域。按插件 ID 互斥变更。启动发出 `plugin.starting` 和 `plugin.started`，启动批次结束发出 `app.ready`。热重载、配置或更新先停止旧作用域，再初始化新实例。失败发出 `plugin.failed` 并尝试恢复旧实例。外部副作用不随回滚撤销。
+- 停止时触发 `plugin.stopping`，取消作用域、逆序执行 `ctx.dispose`，再发出 `plugin.stopped`。关机先发 `app.stopping`，终止聊天并逆序停止插件。生命周期观察者有独立超时，观察失败不阻断变更。
+- `--data_path` 优先于 `DATA_PATH`，默认 `./data`。每实例独占该目录。`pi.sqlite` 使用 WAL，保存插件定义、KV、聊天、记忆和定时任务。`packages/` 放已验证的版本，`storage/<id>/` 提供给插件。密钥在数据库中明文保存，勿提交数据或在日志中输出凭据。
+- `src/settings.ts` 统一处理应用组 `$app` 和插件组。静态字段在 `manifest.settings` 中声明，动态字段在 setup 中通过 `ctx.settings.register` 注册。`defineSettings` 与 `InferSettings` 保留递归类型。表单复用 `web/fields.tsx`。读写使用 `settings.list/get/update/reset`。保存携带 revision 防止覆盖并发修改。快照只返回密钥保留标记，绑定地址改变须重新输入。成功后发出 `settings.changed`。
+- `src/memory.ts` 为业务插件隔离持久化上下文，同一会话串行变更。与工作台的聊天记录分开。`src/scheduler.ts` 的 after/at 随作用域取消，命名任务持久化，停用期间暂停，恢复时处理过期任务，执行前领取并删除，最多执行一次。卸载删除该插件的持久化任务。
+
+## 开发与交付
+
+```bash
+bun install --frozen-lockfile
+bun install --cwd docs --frozen-lockfile
+bun run check
+bun test
+bun run build
+bun run start --data_path "$HOME/.local/share/pi-bot" --port 3210
+```
+
+- `bun run start --headless --data_path ./data` 跳过 WebUI 构建检查和 HTTP 服务。直接嵌入 Runtime 时由调用方负责保持进程运行并在退出前 await close()。
+- 修改页面后重建 WebUI。测试用临时数据目录、本地模拟服务和动态端口，覆盖热卸载清理、失败回滚、跨插件调用、密钥脱敏和取消。类型推导测试由 `bun run check` 覆盖。
+- `bun scripts/pack.ts examples/notes dist-plugins/notes` 打包插件。示例与公开 SDK 保持一致。
+- 文档用 Astro + Fumadocs。编辑 MDX 后在 `docs/` 执行 `bun run build` 和 `bun serve.ts`。检查 `/docs`、单页 Markdown、`/llms.txt` 和 `/llms-full.txt`。
+- 分阶段提交。发布时执行 `bun run release`，在 `release/` 用 `sha256sum -c *.sha256` 校验，解压到干净目录验证启动。包包含构建机平台的原生依赖，跨平台需重新构建。

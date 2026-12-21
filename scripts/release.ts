@@ -28,7 +28,7 @@ try {
     await pack("examples/" + plugin, join(tmp, "plugins", plugin))
   await collect(tmp, "**/*")
   await collect(".", "src/*.ts")
-  // Ship OMP's Bun sources and the native module for the release host.
+  // Ship provider dependencies and the native module for the release host.
   await collect(".", "node_modules/@oh-my-pi/**/*")
   await collect(".", "scripts/pack.ts")
   await collect(".", "examples/**/*")
@@ -36,6 +36,7 @@ try {
   await collect(".", "docs/serve.ts")
   await collect(".", "docs/dist/**/*")
   await collect(".", "README.md")
+  await collect(".", "AGENTS.md")
   for (const prefix of ["node_modules/*", "node_modules/@*/*"]) {
     for (const pattern of ["LICENSE*", "license*", "COPYING*"]) {
       await collect(".", prefix + "/" + pattern, "notices/")

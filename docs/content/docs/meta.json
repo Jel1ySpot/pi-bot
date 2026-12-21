@@ -19,6 +19,7 @@
     "---数据与部署---",
     "storage",
     "---API 参考---",
+    "client",
     "context",
     "manager",
     "manifest"

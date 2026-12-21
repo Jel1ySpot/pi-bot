@@ -31,6 +31,8 @@ bun run dev --data_path "$HOME/.local/share/pi-bot"
 
 ## 开发插件
 
+参考[架构与维护指南](AGENTS.md)和[共享 Client API](docs/content/docs/client.mdx)。服务端插件的 `ctx.client`、浏览器组件的 `api.client` 和 WebUI 使用同一个异步接口，覆盖聊天、模型、插件管理、统一配置与插件操作。`await ctx.client.settings.list()` 列出应用及所有插件的脱敏配置。只运行机器人时执行 `bun src/main.ts --headless --data_path "$HOME/.local/share/pi-bot"`，不需要前端资源或 HTTP 服务。
+
 [SDK](src/sdk.ts) 定义接口。每个插件默认导出一个对象，在 `setup(ctx)` 注册事件、模型、适配器和 UI。可选的 `mount` 在浏览器挂载页面或组件。用 `ctx.signal` 和 `ctx.dispose` 清理外部资源。
 
 ```ts

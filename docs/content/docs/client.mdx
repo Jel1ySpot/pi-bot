@@ -1,0 +1,65 @@
+---
+title: Client API
+description: 服务端插件、浏览器扩展与工作台使用同一份 TypeScript 接口。
+---
+
+## 入口
+
+在服务端的 `setup(ctx)` 中使用 `ctx.client`，在浏览器的 `mount(root, ext, api)` 中使用 `api.client`。工作台通过 `src/remote.ts` 的 `httpClient()` 获取同一接口。Client 方法都返回 Promise。插件之间共享的函数只需依赖 `Client` 类型。
+
+```ts
+import type { Client } from "../../src/sdk"
+
+export async function ask(client: Client, text: string) {
+  const { conversation, turn } = await client.chat.send(text, {
+    model: "local/echo",
+    delta: chunk => console.log(chunk),
+  })
+  if (turn.status !== "complete") throw Error(turn.status)
+  await client.chat.rename(conversation, "测试对话")
+  return turn.content
+}
+```
+
+在服务端传入 `ctx.client`，无需启动 WebUI。浏览器传入 `api.client`，HTTP 适配器负责流式传输。调用 `chat.send` 会创建或更新持久化聊天记录。仅需要模型输出时，服务端插件可直接 `ctx.request("model.generate", request, signal)`。
+
+## 查询与管理
+
+| 方法 | 结果 |
+| --- | --- |
+| `state()` | 一次读取模型、插件、会话列表和应用设置 |
+| `models()` | 已就绪的完整模型 ID 列表 |
+| `plugins` | 提供[插件管理器](/docs/manager)的全部方法，包括异步 `list()` |
+| `settings` | [列出、读取、更新和重置](/docs/settings)应用及插件配置 |
+| `call<T>(pluginId, action, payload?)` | 调用已运行插件通过 `ctx.action` 注册的操作，超时 30 秒 |
+
+例如，下面的查询读取模型服务里第一个提供方的可选模型。只有在用户已允许向该地址发起请求时才执行，查询可能发送保存的鉴权信息。
+
+```ts
+const settings = await client.settings.get("model-service")
+const rows = settings.values.providers
+if (Array.isArray(rows) && rows.length) {
+  const result = await client.call<{ ids: string[]; live: boolean }>(
+    "model-service", "discover", rows[0],
+  )
+  console.log(result.ids)
+}
+```
+
+## 聊天
+
+| 方法 | 说明 |
+| --- | --- |
+| `chat.list()` | 按最近更新顺序返回会话 ID、标题与时间戳 |
+| `chat.history(id)` | 按时间顺序读取消息和生成状态 |
+| `chat.send(text, options?)` | 发送并返回 `{ conversation, turn }`，省略 conversation 会创建新会话 |
+| `chat.retry(id, options?)` | 替换末尾的助手回复 |
+| `chat.stop(id)` | 请求停止当前生成 |
+| `chat.rename(id, title)` | 更新标题 |
+| `chat.delete(id)` | 删除会话及消息 |
+
+`options` 支持 `conversation`、`model`、`signal`、`started()` 和 `delta(text)`。可用 `started` 判断请求已被接收。参数错误、会话忙等情况会拒绝 Promise。生成结束后检查 `turn.status`，其值为 `complete`、`error` 或 `stopped`。客户端断开时请重新读取历史确认状态。
+
+## 作用域
+
+服务端 Client 绑定创建它的插件，停用后不能继续用旧实例发起调用。生命周期管理、监听事件、注册模型和定时任务等能力属于 [Context](/docs/context)。浏览器的草稿和页面状态由界面持有，组件通过[扩展插槽](/docs/webui)参与渲染。
