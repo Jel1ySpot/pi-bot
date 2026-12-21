@@ -1,0 +1,47 @@
+import { useEffect, useRef, useState } from "react"
+import type { BrowserAPI, Plugin } from "../src/sdk"
+import { api, type UI } from "./api"
+
+export function Mount({ ext, conversation, message, insert }: Partial<BrowserAPI> & { ext: UI }) {
+  const root = useRef<HTMLDivElement>(null)
+  const [error, setError] = useState("")
+  const base = "/plugin/" + ext.plugin + "/" + ext.revision + "/"
+  const ref = useRef(insert)
+  ref.current = insert
+  useEffect(() => {
+    let closed = false,
+      cleanup: void | (() => void)
+    setError("")
+    const node = root.current!
+    import(base + "plugin.js")
+      .then(({ default: plugin }: { default: Plugin }) => {
+        if (closed) return
+        if (!plugin.mount) throw Error("缺少 mount")
+        cleanup = plugin.mount(node, ext, {
+          conversation,
+          message,
+          asset: (path) => base + "assets/" + path,
+          insert: (text) => ref.current?.(text),
+          call: (name, payload) => api("action", { id: ext.plugin, name, payload }),
+        })
+      })
+      .catch((e) => {
+        if (!closed) setError(String(e))
+      })
+    return () => {
+      closed = true
+      try {
+        cleanup?.()
+      } catch (e) {
+        console.error(e)
+      }
+      node.replaceChildren()
+    }
+  }, [base, ext.id, conversation, message?.content])
+  return (
+    <>
+      {error && <small role="alert">{error}</small>}
+      <div ref={root} />
+    </>
+  )
+}
