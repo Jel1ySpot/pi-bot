@@ -2,6 +2,7 @@ import type { Capabilities, Context, Message, Selection, Skill } from "./sdk"
 import type { Bus } from "./bus"
 import { check } from "./packages"
 import { Ajv, Ajv2020 } from "./deps"
+import { modelMessages } from "./multimodal"
 
 export function selection(value: Selection) {
   function ids(list: string[] = []) {
@@ -144,7 +145,12 @@ export function contextPipeline(bus: Bus) {
           ),
         "上下文格式无效",
       )
-      return next({ ...req, messages: prepared, skills, tools })
+      return next({
+        ...req,
+        messages: await modelMessages(prepared, host.request, signal),
+        skills,
+        tools,
+      })
     },
     -10000,
   )

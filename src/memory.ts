@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite"
 import type { Context, Memory, Conversation, Message, Generation, WindowOptions } from "./sdk"
 import { check } from "./packages"
+import { userMessage } from "./sdk"
+import { resolveMessage } from "./multimodal"
 
 function window(messages: Message[], { maxMessages = 80, maxChars = 128000 }: WindowOptions = {}) {
   check(
@@ -53,7 +55,7 @@ export function createMemory(
         "无效的上下文消息",
       )
       const json = JSON.stringify(messages)
-      check(json.length <= 4_000_000, "会话过大，请先裁剪")
+      check(json.length <= 32 * 1024 * 1024, "会话过大，请先裁剪")
       if (!messages.length) db.run("DELETE FROM memory WHERE owner=? AND session=?", [owner, key])
       else db.run("INSERT OR REPLACE INTO memory VALUES(?,?,?)", [owner, key, json])
     }
@@ -92,7 +94,11 @@ export function createMemory(
       generate: (text, o) =>
         serial(async () => {
           const history = read()
-          const user: Message = { role: "user", content: text }
+          const user = await resolveMessage(
+            userMessage(text),
+            request,
+            o.signal ? AbortSignal.any([signal, o.signal]) : signal,
+          )
           const system: Message[] = o.system ? [{ role: "system", content: o.system }] : []
           const messages = window([...system, ...history, user], o)
           check(messages.at(-1)?.role === "user", "输入超过上下文上限")
@@ -109,7 +115,10 @@ export function createMemory(
           if (history[cut]?.role === "assistant") cut--
           if (cut <= 0) return
           const prefix = history.slice(0, cut)
-          const prompt: Message = { role: "user", content: JSON.stringify(prefix) }
+          const prompt: Message = {
+            role: "user",
+            content: JSON.stringify(prefix.map(({ role, content }) => ({ role, content }))),
+          }
           const messages = window(
             [
               {

@@ -1,5 +1,6 @@
 import type { StepRequest, ToolCall, ToolResult } from "./sdk"
 import { consumer } from "./consumer"
+import { userMessage } from "./sdk"
 import { check } from "./packages"
 import type { Builtin } from "./runtime"
 export const agent: Builtin = {
@@ -15,7 +16,14 @@ export const agent: Builtin = {
   plugin: {
     setup(ctx) {
       const run = consumer(ctx)
-      ctx.handle("agent.run", (req, { signal }) => run(req, signal))
+      ctx.handle("agent.run", (req, { signal }) => {
+        if (!("input" in req)) return run(req, signal)
+        const { input, ...options } = req
+        return run(
+          { ...options, messages: [...(options.messages ?? []), userMessage(input)] },
+          signal,
+        )
+      })
       const { maxCalls } = ctx.settings.register(
         {
           maxCalls: {

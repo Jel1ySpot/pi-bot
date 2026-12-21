@@ -1,6 +1,14 @@
 import type { Runtime } from "./runtime"
 import type { Message, ChatManager, ChatOptions, Thread, Turn, Context } from "./sdk"
 import { check } from "./packages"
+import { userMessage, type ChatInput } from "./sdk"
+import { resolveMessage } from "./multimodal"
+
+function decode<T extends Message>(row: T): T {
+  if (typeof row.segments === "string") row.segments = JSON.parse(row.segments)
+  else delete row.segments
+  return row
+}
 
 export class Chat {
   private active = new Map<string, AbortController>()
@@ -13,6 +21,8 @@ export class Chat {
    CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,thread TEXT REFERENCES threads(id) ON DELETE CASCADE,role TEXT,content TEXT,model TEXT,status TEXT,created INTEGER);
    CREATE INDEX IF NOT EXISTS turns_thread ON turns(thread);
    UPDATE turns SET status='stopped' WHERE status='pending';`)
+    if (!this.db.query("SELECT 1 FROM pragma_table_info('turns') WHERE name='segments'").get())
+      this.db.exec("ALTER TABLE turns ADD COLUMN segments TEXT")
   }
   list() {
     return this.db.query<Thread, []>("SELECT * FROM threads ORDER BY updated DESC").all()
@@ -20,9 +30,10 @@ export class Chat {
   history(id: string) {
     return this.db
       .query<Turn, [string]>(
-        "SELECT id,role,content,model,status,created FROM turns WHERE thread=? ORDER BY rowid",
+        "SELECT id,role,content,model,status,created,segments FROM turns WHERE thread=? ORDER BY rowid",
       )
       .all(id)
+      .map(decode)
   }
   edit(id: string, title?: string) {
     check(!this.active.has(id), "请先停止生成")
@@ -44,7 +55,7 @@ export class Chat {
   }
   scope(origin: string, owner: AbortSignal): ChatManager {
     const events = this.app.bus.scope(origin, owner)
-    const send = async (text: string, o: ChatOptions = {}, retry = false) => {
+    const send = async (text: ChatInput, o: ChatOptions = {}, retry = false) => {
       const conversation = o.conversation ?? crypto.randomUUID()
       const available = this.app.models(),
         fallback = this.app.preferencesView.defaultModel
@@ -53,7 +64,7 @@ export class Chat {
       const task = this.execute(
         conversation,
         selected,
-        text,
+        userMessage(text),
         retry,
         signal,
         events.request,
@@ -76,10 +87,10 @@ export class Chat {
       retry: (id, o) => send("", { ...o, conversation: id }, true),
     }
   }
-  private execute(
+  private async execute(
     id: string,
     model: string,
-    text: string,
+    input: Message,
     retry: boolean,
     signal: AbortSignal,
     request: Context["request"],
@@ -93,48 +104,68 @@ export class Chat {
     check(typeof id === "string" && /^[a-f0-9-]{36}$/.test(id), "会话 ID 无效")
     check(this.app.models().includes(model), "请选择可用模型")
     check(!this.active.has(id), "会话正在生成")
+    const text = input.content
     check(
       retry || (typeof text === "string" && text.trim() && text.length <= 64000),
       "消息需为 1 至 64000 个字符",
     )
-    const created = Date.now()
-    const turn: Turn = {
-      id: crypto.randomUUID(),
-      model,
-      role: "assistant",
-      content: "",
-      status: "pending",
-      created,
-    }
-    const messages = this.db.transaction(() => {
-      const insert = this.db.query("INSERT INTO turns VALUES (?,?,?,?,?,?,?)")
-      if (retry) {
-        const last = this.history(id).at(-1)
-        check(last?.role === "assistant", "没有可以重新生成的回复")
-        this.db.run("DELETE FROM turns WHERE id=?", [last.id])
-      } else {
-        this.db.run("INSERT OR IGNORE INTO threads VALUES (?,?,?)", [
-          id,
-          text.trim().slice(0, 40),
-          created,
-        ])
-        insert.run(crypto.randomUUID(), id, "user", text, model, "complete", created)
-      }
-      this.db.run("UPDATE threads SET updated=? WHERE id=?", [created, id])
-      const context = this.db
-        .query<Message, [string, number]>(
-          "SELECT role,content FROM turns WHERE thread=? AND status='complete' ORDER BY rowid DESC LIMIT ?",
-        )
-        .all(id, prefs.historyLimit)
-        .reverse()
-      if (prefs.systemPrompt) context.unshift({ role: "system", content: prefs.systemPrompt })
-      insert.run(turn.id, id, turn.role, "", model, turn.status, created)
-      return context
-    })()
     const stop = new AbortController()
     this.active.set(id, stop)
     const combined = AbortSignal.any([stop.signal, signal, this.controller.signal])
-    return (async () => {
+    const deadline = AbortSignal.any([combined, AbortSignal.timeout(prefs.timeout * 1000)])
+    try {
+      const user = input.segments ? await resolveMessage(input, request, deadline) : input
+      deadline.throwIfAborted()
+      const created = Date.now()
+      const turn: Turn = {
+        id: crypto.randomUUID(),
+        model,
+        role: "assistant",
+        content: "",
+        status: "pending",
+        created,
+      }
+      const messages = this.db.transaction(() => {
+        const insert = this.db.query(
+          "INSERT INTO turns (id,thread,role,content,model,status,created,segments) VALUES (?,?,?,?,?,?,?,?)",
+        )
+        if (retry) {
+          const last = this.db
+            .query<Pick<Turn, "id" | "role">, [string]>(
+              "SELECT id,role FROM turns WHERE thread=? ORDER BY rowid DESC LIMIT 1",
+            )
+            .get(id)
+          check(last?.role === "assistant", "没有可以重新生成的回复")
+          this.db.run("DELETE FROM turns WHERE id=?", [last.id])
+        } else {
+          this.db.run("INSERT OR IGNORE INTO threads VALUES (?,?,?)", [
+            id,
+            text.trim().slice(0, 40),
+            created,
+          ])
+          insert.run(
+            crypto.randomUUID(),
+            id,
+            "user",
+            user.content,
+            model,
+            "complete",
+            created,
+            user.segments ? JSON.stringify(user.segments) : null,
+          )
+        }
+        this.db.run("UPDATE threads SET updated=? WHERE id=?", [created, id])
+        const context = this.db
+          .query<Message, [string, number]>(
+            "SELECT role,content,segments FROM turns WHERE thread=? AND status='complete' ORDER BY rowid DESC LIMIT ?",
+          )
+          .all(id, prefs.historyLimit)
+          .map(decode)
+          .reverse()
+        if (prefs.systemPrompt) context.unshift({ role: "system", content: prefs.systemPrompt })
+        insert.run(turn.id, id, turn.role, "", model, turn.status, created, null)
+        return context
+      })()
       try {
         started?.()
         const result = await request(
@@ -151,7 +182,7 @@ export class Chat {
               delta?.(chunk)
             },
           },
-          AbortSignal.any([combined, AbortSignal.timeout(prefs.timeout * 1000)]),
+          deadline,
         )
         check(
           typeof result === "string" && result.length && result.length <= 2_000_000,
@@ -165,7 +196,6 @@ export class Chat {
           turn.content +=
             (turn.content ? "\n\n" : "") + (err instanceof Error ? err.message : "生成失败")
       } finally {
-        this.active.delete(id)
         this.db.run("UPDATE threads SET updated=MAX(updated+1,?) WHERE id=?", [Date.now(), id])
         this.db.run("UPDATE turns SET content=?, status=? WHERE id=?", [
           turn.content,
@@ -174,6 +204,8 @@ export class Chat {
         ])
       }
       return turn
-    })()
+    } finally {
+      this.active.delete(id)
+    }
   }
 }

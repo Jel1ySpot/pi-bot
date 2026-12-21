@@ -1,4 +1,11 @@
-import type { Client, ChatOptions, Reply, Turn } from "./sdk"
+import {
+  userMessage,
+  type ChatInput,
+  type Client,
+  type ChatOptions,
+  type Reply,
+  type Turn,
+} from "./sdk"
 export type Frame =
   { type: "delta"; text: string } | { type: "end"; conversation: string; turn: Turn }
 
@@ -27,7 +34,9 @@ export function httpClient(base = "/api/", key?: string, onUnauthorized?: () => 
   async function run(route: string, data: unknown) {
     await json(route, data)
   }
-  async function send(text: string, o: ChatOptions = {}, retry = false): Promise<Reply> {
+  async function send(input: ChatInput, o: ChatOptions = {}, retry = false): Promise<Reply> {
+    const { content, segments, source } = userMessage(input)
+    const text = segments ? { ...source, text: content, segments } : content
     const res = await post(
       "send",
       { id: o.conversation, model: o.model, text, retry, skills: o.skills, tools: o.tools },

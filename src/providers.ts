@@ -19,6 +19,7 @@ import type { Builtin } from "./runtime"
 import { check, identifier } from "./packages"
 import { object } from "./settings"
 import { discover, validateEndpoint } from "./discovery"
+import { wireContent, nativeContent } from "./model-content"
 
 export const formats = [
   "openai-completions",
@@ -209,19 +210,25 @@ function resolveModel(p: Profile, id: string): Model {
     api,
     provider: p.preset === "custom" ? "pi-bot-custom" : p.preset,
     baseUrl,
-    input: ["text"],
+    input: ["text", "image", "audio"],
     reasoning: false,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens,
   })
 }
-function context(messages: Message[], model: Model): ProviderContext {
+function context(messages: Message[], model: Model, mapped: boolean): ProviderContext {
   const history: ProviderContext = { systemPrompt: [], messages: [] }
-  for (const { role, content } of messages) {
+  for (const message of messages) {
+    const { role, content } = message
     const timestamp = Date.now()
     if (role === "system") history.systemPrompt!.push(content)
-    else if (role === "user") history.messages.push({ role, content, timestamp })
+    else if (role === "user")
+      history.messages.push({
+        role,
+        content: mapped ? content : nativeContent(message, model.input),
+        timestamp,
+      })
     else
       history.messages.push({
         role,
@@ -341,9 +348,18 @@ export async function nativeStep(
   req: StepRequest,
   options: Parameters<typeof streamSimple>[2],
 ): Promise<StepResult> {
+  for (const msg of req.messages)
+    for (const part of msg.segments ?? []) {
+      if (part.type === "image" || part.type === "audio")
+        check(
+          model.input.includes(part.type),
+          model.id + " 未声明支持" + (part.type === "image" ? "图片" : "音频") + "输入",
+        )
+    }
+  const wire = wireContent(model.api, req.messages)
   const history = req.previous
     ? (req.previous.state as ProviderContext)
-    : context(req.messages, model)
+    : context(req.messages, model, !!wire)
   if (req.previous) {
     for (const { call, text, isError } of req.previous.results) {
       history.messages.push({
@@ -363,7 +379,19 @@ export async function nativeStep(
       parameters: tool.inputSchema,
     })) as ProviderContext["tools"]
   }
-  const stream = streamSimple(model, history, options)
+  const stream = streamSimple(
+    model,
+    history,
+    wire
+      ? {
+          ...options,
+          onPayload: (payload, model, signal) => {
+            const body = wire(payload)
+            return options?.onPayload?.(body, model, signal) ?? body
+          },
+        }
+      : options,
+  )
   let result = ""
   for await (const event of stream) {
     if (event.type === "error")
@@ -398,7 +426,7 @@ export function compatibleStep(base: string, key: string): Handler<"model.step">
       api: "openai-completions",
       provider: "pi-bot-custom",
       baseUrl: base.replace(/\/+$/, ""),
-      input: ["text"],
+      input: ["text", "image", "audio"],
       reasoning: false,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 128000,

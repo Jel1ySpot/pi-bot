@@ -8,8 +8,30 @@ import type {
   ExpandedMessage,
 } from "./segments"
 export * from "./segments"
+import { isMedia, message as richMessage } from "./segments"
 /** API v1. */
-export type Message = { role: "system" | "user" | "assistant"; content: string }
+export type Message = {
+  role: "system" | "user" | "assistant"
+  content: string
+  segments?: Segment[]
+  /** Only used while resolving platform references, removed before inference. */
+  source?: Address
+}
+export type ChatInput =
+  string | readonly Segment[] | ({ text: string; segments?: readonly Segment[] } & Partial<Address>)
+/** Pick only the model-facing fields, even when the input is a Received event. */
+export function userMessage(input: ChatInput): Message {
+  if (typeof input === "string") return { role: "user", content: input }
+  if (!input || typeof input !== "object") throw Error("无效的消息输入")
+  const event = "text" in input ? input : undefined
+  if (event && event.segments === undefined && typeof event.text === "string")
+    return { role: "user", content: event.text }
+  const { segments, text } = richMessage(event ? event.segments! : (input as readonly Segment[]))
+  const result: Message = { role: "user", content: text, segments }
+  if (event?.bot && event.channel && segments.some((p) => isMedia(p) && p.ref))
+    result.source = { bot: event.bot, channel: event.channel, thread: event.thread }
+  return result
+}
 export type WindowOptions = { maxMessages?: number; maxChars?: number }
 export type Generation = Omit<ModelRequest, "messages"> &
   WindowOptions & { system?: string; signal?: AbortSignal }
@@ -19,7 +41,7 @@ export interface Conversation {
   replace(messages: Message[]): Promise<void>
   trim(options: WindowOptions): Promise<void>
   clear(): Promise<void>
-  generate(text: string, options: Generation): Promise<string>
+  generate(input: ChatInput, options: Generation): Promise<string>
   summarize(options: Generation & { keep?: number }): Promise<void>
 }
 export interface Memory {
@@ -130,7 +152,10 @@ export interface Events extends PluginEvents {
   "bot.expand": [Address & { part: CustomSegment }, ExpandedMessage[]]
   "bot.media": [Address & { part: MediaSegment }, string]
   "model.generate": [ModelRequest, string]
-  "agent.run": [ModelRequest, string]
+  "agent.run": [
+    ModelRequest | (Omit<ModelRequest, "messages"> & { input: ChatInput; messages?: Message[] }),
+    string,
+  ]
   "model.step": [StepRequest, StepResult]
   "context.prepare": [ContextDraft, Message[]]
   "skill.read": [{ id: string }, string]
@@ -254,7 +279,7 @@ export interface ChatManager {
   rename(id: string, title: string): void
   delete(id: string): void
   stop(id: string): void
-  send(text: string, options?: ChatOptions): Promise<Reply>
+  send(input: ChatInput, options?: ChatOptions): Promise<Reply>
   retry(id: string, options?: ChatOptions): Promise<Reply>
 }
 type AsyncMethods<S> = {

@@ -1,4 +1,6 @@
 import { agent } from "./agent"
+import { chatPayload } from "./model-content"
+import { isMedia } from "./segments"
 import { inbox } from "./inbox"
 import { consumer } from "./consumer"
 import { skills } from "./skills"
@@ -49,6 +51,7 @@ export async function completions(res: Response, delta?: (text: string) => void)
   return result
 }
 const echo: Handler<"model.generate"> = async ({ messages, delta }, { signal }) => {
+  check(!messages.some((m) => m.segments?.some(isMedia)), "本地回声仅支持文字，请切换到多模态模型")
   const result =
     "**本地回声** · 收到你的消息\n\n" +
     (messages.at(-1)?.content ?? "") +
@@ -137,7 +140,7 @@ export const builtins: Builtin[] = [
               body: JSON.stringify({
                 ...options,
                 model: model.slice(provider!.length + 1),
-                messages,
+                messages: chatPayload(messages),
                 stream: true,
               }),
             })
