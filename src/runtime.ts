@@ -2,7 +2,7 @@ import { localClient } from "./client"
 import { contextPipeline, extensions } from "./capabilities"
 import type { Settings, Values, SettingsManager } from "./sdk"
 import { appSchema } from "./settings"
-import { validateSettings, parseSettings, publicValues, configure } from "./settings"
+import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
@@ -208,6 +208,7 @@ export class Runtime {
     const dataPath = join(this.root, "storage", id)
     mkdirSync(dataPath, { recursive: true })
     const dynamic: Settings = {}
+    const previous = def.dynamic
     def.dynamic = dynamic
     const values = parseSettings(def.manifest.settings ?? {}, def.config)
     const config = Object.fromEntries(
@@ -236,6 +237,10 @@ export class Runtime {
               !Object.hasOwn(def.manifest.settings ?? {}, key) && !Object.hasOwn(dynamic, key),
               "设置字段重复：" + key,
             )
+          if (previous) {
+            const migrated = migrateValues(previous, schema, def.config)
+            def.config = { ...def.config, ...migrated }
+          }
           Object.assign(dynamic, structuredClone(schema))
           const result = parseSettings(schema, def.config)
           validate?.(result)
@@ -408,6 +413,7 @@ export class Runtime {
         if (old.enabled) this.errors.set(id, String(e))
         if (def.dynamic && reason === "enable") {
           old.dynamic = def.dynamic
+          old.config = def.config
           this.db.run("INSERT OR REPLACE INTO plugins VALUES(?,?)", [id, JSON.stringify(old)])
         }
       }
@@ -423,13 +429,15 @@ export class Runtime {
       const old = this.definitions.get(id)
       check(update ? old?.source : !old, "插件已存在或不支持更新")
       await this.packages.stage(source, manifest, digest)
-      const config = Object.fromEntries(
-        Object.entries(old?.config ?? {}).filter(
-          ([k]) =>
-            (Object.hasOwn(manifest.settings ?? {}, k) || Object.hasOwn(old?.dynamic ?? {}, k)) &&
-            (!(old?.manifest.settings?.[k] ?? old?.dynamic?.[k])?.secret ||
-              (manifest.settings?.[k] ?? old?.dynamic?.[k])?.secret),
+      const dynamic = Object.fromEntries(
+        Object.entries(old?.dynamic ?? {}).filter(
+          ([key]) => !Object.hasOwn(manifest.settings ?? {}, key),
         ),
+      )
+      const config = migrateValues(
+        { ...old?.manifest.settings, ...old?.dynamic },
+        { ...manifest.settings, ...dynamic },
+        old?.config ?? {},
       )
       await this.replace(
         {
@@ -438,6 +446,7 @@ export class Runtime {
           source,
           enabled: old?.enabled ?? false,
           config,
+          dynamic,
           salt: crypto.randomUUID(),
         },
         old ? "update" : "install",

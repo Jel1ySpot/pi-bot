@@ -1,6 +1,12 @@
 import { test, expect } from "bun:test"
 import { defineSettings, type InferSettings, type Context } from "../src/sdk"
-import { configure, parseSettings, publicValues, validateSettings } from "../src/settings"
+import {
+  configure,
+  parseSettings,
+  publicValues,
+  validateSettings,
+  migrateValues,
+} from "../src/settings"
 const schema = defineSettings({
   providers: {
     label: "提供方",
@@ -32,6 +38,19 @@ function checkTypes(ctx: Context) {
   const text: string = n
   return [mode, enabled, other, text]
 }
+test("schema upgrades retain compatible secrets but never turn nested keys into public values", () => {
+  const saved = configure(schema, {}, { providers: [{ key: "private", url: "one" }] }, "v1")
+  const updated: import("../src/sdk").Settings = structuredClone(schema)
+  const key = updated.providers!.items!.properties!.key!
+  expect(migrateValues(schema, updated, saved)).toEqual(saved)
+  key.secret = false
+  const safe = migrateValues(schema, updated, saved)
+  expect(JSON.stringify(publicValues(updated, safe, "v2"))).not.toContain("private")
+  expect(parseSettings(updated, safe).providers).toMatchObject([{ url: "one", key: "" }])
+  key.secret = true
+  key.bind = []
+  expect(JSON.stringify(migrateValues(schema, updated, saved))).not.toContain("private")
+})
 test("recursive settings, conditional validation, secret identity after removal and nested bounds", () => {
   validateSettings(schema)
   const data = configure(

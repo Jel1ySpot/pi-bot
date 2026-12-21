@@ -181,6 +181,29 @@ function transform(
 export function publicValues(schema: Settings, values: Values, salt: string) {
   return transform(schema, values, salt, new Map(), false)
 }
+/** Carry only compatible fields across schema upgrades. A secret must stay secret and retain its bindings. */
+export function migrateValues(previous: Settings, next: Settings, saved: Values): Values {
+  function move(old: Field, field: Field, value: SettingData): SettingData {
+    if ((old.type ?? "text") !== (field.type ?? "text")) return initial(field)
+    if (
+      old.secret &&
+      (!field.secret || JSON.stringify(old.bind ?? []) !== JSON.stringify(field.bind ?? []))
+    )
+      return ""
+    if (field.type === "array" && Array.isArray(value))
+      return value.map((item) => move(old.items!, field.items!, item))
+    if (field.type === "object" && object(value))
+      return migrateValues(old.properties!, field.properties!, value)
+    return value
+  }
+  return Object.fromEntries(
+    Object.entries(next).flatMap(([key, field]) => {
+      const old = previous[key]
+      if (!old || !Object.hasOwn(saved, key)) return []
+      return [[key, move(old, field, saved[key]!)]]
+    }),
+  )
+}
 export function configure(schema: Settings, values: Values, changes: Values, salt: string): Values {
   if (!object(changes) || Object.keys(changes).some((k) => !Object.hasOwn(schema, k)))
     throw Error("未知配置项")

@@ -101,7 +101,24 @@ test("Chat and Agent own independent selections, transform ephemeral context and
     ).rejects.toThrow("参数")
     expect(invoked).toBe(1)
     const revision = catalog.tools[0]!.revision
+    const executing = Promise.withResolvers<AbortSignal>()
+    ctx.tool(
+      { id: "wait", description: "test cancellation", inputSchema: { type: "object" } },
+      (_, meta) => {
+        executing.resolve(meta.signal)
+        return new Promise((_, reject) =>
+          meta.signal.addEventListener("abort", () => reject(meta.signal.reason), { once: true }),
+        )
+      },
+    )
+    const pending = app.bus
+      .scope("another", AbortSignal.timeout(3000))
+      .request("tool.call", { id: "demo/wait", arguments: {} })
+      .catch(() => null)
+    const signal = await executing.promise
     await app.plugins.reload("demo")
+    expect(signal.aborted).toBe(true)
+    expect(await pending).toBeNull()
     await expect(
       ctx.request("tool.call", { id: "demo/add", revision, arguments: { n: 2 } }),
     ).rejects.toThrow("重载")
