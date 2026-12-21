@@ -1,0 +1,33 @@
+---
+title: Manifest 规范
+description: API v1 的单包插件格式。
+---
+
+## 发布目录
+
+```text
+manifest.json
+plugin.js
+assets/
+  help.txt
+```
+
+`plugin.js` 必须是可独立加载的 ESM 模块。默认导出含 `setup(ctx)` 的对象，需要 WebUI 时再提供 `mount(root, extension, api)`。插件自己负责打包依赖。资源目录可省略。
+
+## 字段
+
+| 字段 | 约束 |
+| --- | --- |
+| `api` | 数字 1 |
+| `id` | 以小写英文字母开头，后续可包含小写字母、数字、下划线和连字符，总长最多 64 |
+| `name` | 1 到 80 个字符 |
+| `version` | 三段数字，可带连字符预发布后缀 |
+| `description` | 至多 500 个字符 |
+| `settings` | 可选，字段名到设置描述的映射 |
+| `files` | 相对路径到 64 位小写十六进制 SHA-256 的映射 |
+
+每个设置包含字符串 `label`，可选布尔值 `secret`、`required` 和字符串 `default`。密钥字段禁止默认值。设置名以字母开头，可含数字、下划线和连字符，最长 64 位。
+
+## 限制
+
+清单上限 64 KiB。文件清单须含 `plugin.js`，其余仅限 `assets/` 下的相对路径。每段只允许 ASCII 字母、数字、下划线、连字符和非首位的点。文件总数上限 64，合计不超过 16 MiB。建议使用[打包脚本](/docs/publish)生成校验值。

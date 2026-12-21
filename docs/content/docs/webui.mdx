@@ -1,0 +1,39 @@
+---
+title: 页面和聊天组件
+description: 同一个 ESM 包分别在服务器和浏览器中加载。
+---
+
+## 注册与渲染
+
+```ts
+import type { Plugin } from "../../src/sdk"
+
+export default {
+  setup(ctx) {
+    ctx.ui({id: "hello", slot: "chat.composer", title: "问候"})
+    ctx.action("greet", () => "你好！")
+  },
+  mount(root, ext, api) {
+    const button = document.createElement("button")
+    button.textContent = ext.title
+    button.onclick = async () => api.insert(await api.call<string>("greet"))
+    root.append(button)
+    return () => button.remove()
+  },
+} satisfies Plugin
+```
+
+`setup` 仅在服务端调用。`mount` 在浏览器执行，返回同步清理函数。两个环境不共享变量。不要把凭据写进 bundle。服务端操作把参数视为不可信输入并校验类型。
+
+## 挂载位置
+
+| slot | 位置 |
+| --- | --- |
+| `page` | 侧栏独立页面 |
+| `chat.header` | 聊天页顶部 |
+| `chat.composer` | 输入框工具栏 |
+| `chat.message` | 每条生成完毕的消息下方 |
+
+`api.conversation` 给出当前会话 ID，新会话开始前可能为空。消息插槽有 `api.message`。`api.insert(text)` 追加草稿，`api.asset("help.txt")` 返回当前版本的资源地址。`api.call(name, payload)` 调用同一插件注册的操作并返回 JSON。
+
+页面每五秒同步一次插件列表，管理页操作后立即同步。切换会话、重载或卸载可能触发卸载组件。完整示例位于 `examples/notes`。

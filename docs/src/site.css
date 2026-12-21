@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+:root {
+  --color-fd-primary: #335ed5;
+}
+.dark {
+  --color-fd-primary: #87a8ff;
+}
+body {
+  font-family: system-ui, "Microsoft YaHei", sans-serif;
+}
+.prose {
+  line-height: 1.9;
+}

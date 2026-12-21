@@ -1,0 +1,21 @@
+---
+title: 开发指南
+description: 用 Bun 和 TypeScript 编写能在聊天窗口和消息平台之间协作的插件。
+---
+
+## 从哪里开始
+
+- 第一次使用，先[运行 Pi Bot](/docs/start)，用本地模型验证聊天链路。
+- 编写插件，从[第一个插件](/docs/first)开始，然后[发布到 GitHub](/docs/publish)。
+- 开发机器人，阅读[适配器与消息](/docs/bots)和[调用模型](/docs/models)。
+- 查签名和返回值，从 [Context API](/docs/context) 进入。
+
+## 一条消息经过哪些插件
+
+Telegram 适配器把平台消息转换为 `bot.message`。业务插件监听它，向 `model.generate` 请求文本。中间件可以在路由前替换模型和提示词。提供方返回文本后，业务插件调用 `message.reply()`，运行时把 `bot.send` 交还给原适配器。
+
+WebUI 从 `chat.send` 开始，默认 Chat 插件把它转交给同一个 `model.generate`。在模型层注册一次中间件，就能同时影响这两条路径。
+
+## 给模型读取
+
+[索引](/llms.txt)链接每页的 Markdown。[合并文档](/llms-full.txt)包含全部章节。页面也可在地址末尾加 `.md`，例如 [开发指南](/docs.md)。

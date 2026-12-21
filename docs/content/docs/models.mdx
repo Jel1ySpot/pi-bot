@@ -1,0 +1,27 @@
+---
+title: 模型与聊天
+description: 实现自己的提供方，接入聊天和平台消息。
+---
+
+## 注册提供方
+
+```ts
+ctx.provider("tools", ["uppercase"], async (request, {signal}) => {
+  signal.throwIfAborted()
+  const text = request.messages.at(-1)?.content.toUpperCase() ?? ""
+  request.delta?.(text)
+  return text
+})
+```
+
+`ctx.models()` 中会出现 `tools/uppercase`。提供方 ID 必须唯一，按第一个斜线分隔 ID 与模型名。卸载后模型和处理器一同消失。请求必须返回完整文本，`delta` 每次只发新增部分。流式接口应将 `signal` 交给网络请求。
+
+## 选择修改位置
+
+- `chat.send` 包含 `conversation`，适合针对某个 WebUI 会话调整上下文。默认 Chat 插件将请求转发给模型。替换它时先停用内置 Chat，再注册自己的处理器。
+- `model.generate` 同时接收来自 WebUI 和机器人业务插件的请求。可用中间件修改 `messages`、`model` 或 `options`。
+- 提供方处理器负责将统一消息格式映射到供应商接口。内置兼容服务使用一个基础地址，可配置多个模型。要并用其他提供方，可另外注册提供方插件。
+
+## 上下文与重试
+
+聊天发送最近 80 条已完成的消息，不包含停止或失败的回复。重试会替换最后一条助手回复，并使用当前选中的模型。每个会话同时只能生成一个回复。

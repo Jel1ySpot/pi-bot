@@ -1,0 +1,42 @@
+---
+title: 事件与中间件
+description: 区分多人订阅和单一响应，用 next 改写请求及结果。
+---
+
+## 广播
+
+`on` 订阅 `emit`。所有订阅者并行执行；即使一个失败，也会等待其他订阅者结束，然后抛出 `AggregateError`。不要在订阅者间共享可变状态来表达处理顺序。
+
+```ts
+ctx.on("bot.message", async (message) => {
+  if (message.text === "/ping") await message.reply("pong")
+})
+```
+
+## 请求与响应
+
+`handle` 处理 `request`。按注册顺序选择首个满足谓词的处理器。没有匹配时请求会失败。自定义事件名建议使用插件命名空间。
+
+```ts
+ctx.handle("notes.count", () => ctx.get<number>("count") ?? 0)
+const count = await ctx.request("notes.count", {})
+```
+
+可在 TypeScript 的模块扩展中给 `Events` 增加 `"notes.count": [object, number]`。没有声明的自定义事件使用 `unknown`。
+
+## 中间件
+
+数值大的优先，同优先级按注册顺序进入。每层可调用一次 `next()`、`next(newData)` 或直接返回以短路。
+
+```ts
+ctx.use("model.generate", async (input, next, meta) => {
+  const start = performance.now()
+  try {
+    return await next({ ...input, model: "local/echo" })
+  } finally {
+    console.log(meta.id, meta.origin, performance.now() - start)
+  }
+}, 10)
+```
+
+响应沿相反顺序返回。改写最终字符串不会撤回已经发送的流式片段。需要过滤敏感内容时，在调用 `next` 前拦截 `delta`，审核后再输出。

@@ -1,0 +1,35 @@
+---
+title: PluginManager API
+description: 插件通过 ctx.plugins 获取管理器。
+---
+
+## 查询与安装
+
+```ts
+const manager = ctx.plugins
+const { manifest, digest } = await manager.preview(trustedUrl)
+if (manifest.id !== expectedId || digest !== approvedDigest) {
+  throw Error("未经批准的包")
+}
+await manager.install(trustedUrl, digest)
+await manager.configure(manifest.id, { model: "local/echo" })
+await manager.enable(manifest.id)
+```
+
+上例假定管理员已审核固定的 `trustedUrl`、`expectedId` 和 `approvedDigest`，目标是声明了 `model` 的插件。清单中的设置名决定了可写入的字段。
+
+## 方法
+
+| 签名 | 行为 |
+| --- | --- |
+| `list()` | 同步返回插件快照数组，含清单、来源、启用状态、运行状态、错误、公开设置、已配置字段名、模型提供方、机器人和组件 |
+| `preview(url)` | 获取并验证清单，返回包含 manifest 和 digest 的 Promise |
+| `install(url, digest?)` | 下载校验，注册为停用，ID 重复时拒绝 |
+| `update(id, url?, digest?)` | 指定新清单或复用原链接，保持启停状态 |
+| `enable(id)` | 加载并保存启用状态 |
+| `disable(id)` | 取消作用域并停用 |
+| `reload(id)` | 重载已启用的本地副本 |
+| `configure(id, values)` | 合并字符串设置，运行中的插件重新初始化 |
+| `uninstall(id)` | 停止并删除外部安装包及配置 |
+
+变更方法返回 `Promise<void>`。内置插件允许启停、重载和配置。对同一 ID 的并发变更可能被拒绝，请串行等待每次操作完成。`enabled` 是保存的意图，`running` 表示初始化是否成功。

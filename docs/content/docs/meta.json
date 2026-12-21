@@ -1,0 +1,23 @@
+{
+  "title": "Pi Bot",
+  "pages": [
+    "index",
+    "---开发起步---",
+    "start",
+    "first",
+    "publish",
+    "---交互基础---",
+    "events",
+    "bots",
+    "models",
+    "---模块化---",
+    "lifecycle",
+    "webui",
+    "---数据与部署---",
+    "storage",
+    "---API 参考---",
+    "context",
+    "manager",
+    "manifest"
+  ]
+}

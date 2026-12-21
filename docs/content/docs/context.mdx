@@ -1,0 +1,59 @@
+---
+title: Context API
+description: API v1。完整类型定义位于 src/sdk.ts。
+---
+
+## 上下文
+
+| 成员 | 契约 |
+| --- | --- |
+| `id` | 当前插件 ID |
+| `signal` | 作用域停止时取消的 AbortSignal |
+| `config` | 只读字符串映射，包含默认值和当前插件的密钥 |
+| `dataPath` | 当前插件可用的绝对路径 |
+| `get<T>(key)` | 读取 JSON 值，缺失时返回 undefined |
+| `set(key, value)` | 同步持久化 JSON 可序列化值 |
+| `dispose(fn)` | 注册同步或异步清理回调 |
+| `plugins` | [插件管理器](/docs/manager) |
+
+## 分发接口
+
+- `on(event, listener)` 订阅广播。`emit(event, data, signal?)` 返回 `Promise<void>`。
+- `handle(event, fn, accepts?)` 注册响应器和可选同步谓词。`request(event, data, signal?)` 返回 `Promise<Output>`。
+- `use(event, fn, priority = 0)` 注册中间件。签名为 `(data, next, meta) => result`，`next(replacement?)` 返回 Promise。
+- 监听器和处理器接收 `(data, meta)`，可返回 Promise。`meta` 包含本次分发的 `id`、发起插件 `origin` 和合并后的 `signal`。默认超时 180 秒。嵌套调用请显式转发信号。
+
+## 内置事件
+
+| 名称 | 方式 | 输入 | 输出 |
+| --- | --- | --- | --- |
+| `bot.message` | emit | Received | void |
+| `bot.send` | request | Outgoing | void |
+| `model.generate` | request | ModelRequest | string |
+| `chat.send` | request | ModelRequest 加 conversation | string |
+
+```ts
+type Message = {role: "system" | "user" | "assistant"; content: string}
+type ModelRequest = {
+  model: string
+  messages: Message[]
+  options?: Record<string, unknown>
+  delta?: (text: string) => void
+}
+type Address = {bot: string; channel: string; thread?: string}
+type Outgoing = Address & {text: string; quote?: string}
+type Incoming = Address & {
+  id: string; author: string; text: string; raw?: unknown
+}
+type Received = Incoming & {
+  reply(text: string, options?: {quote?: boolean}): Promise<void>
+}
+```
+
+## 注册接口
+
+- `models(): string[]` 给出当前可用的完整模型 ID。
+- `provider(name, models, generate)` 注册一组短模型名，处理器接收完整 ID。
+- `bot(id, send)` 返回 `(message: Omit<Incoming, "bot">) => Promise<void>`。发送函数接收 Outgoing 和 Meta。
+- `ui({ id, title, slot })` 声明[浏览器挂载点](/docs/webui)。同插件内 ID 唯一。
+- `action(name, (body, signal) => result)` 注册浏览器操作，超时 30 秒。参数和返回值应可 JSON 序列化。

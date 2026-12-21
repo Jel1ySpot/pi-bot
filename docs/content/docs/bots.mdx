@@ -1,0 +1,46 @@
+---
+title: 适配器与消息
+description: 把平台 SDK 限制在适配器内，让业务插件只依赖消息契约。
+---
+
+## 接收并广播
+
+`ctx.bot` 同时注册出站发送函数和返回一个入站函数。下面的 `platform` 代表你使用的平台客户端。
+
+```ts
+const receive = ctx.bot("support", async (m, {signal}) => {
+  await platform.send(m.channel, m.text, {
+    replyTo: m.quote, thread: m.thread, signal,
+  })
+})
+const unsubscribe = platform.listen(async (m) => {
+  await receive({
+    id: String(m.id), channel: String(m.chat),
+    author: String(m.user), text: m.body,
+  })
+})
+ctx.dispose(unsubscribe)
+```
+
+适配器应过滤自己的消息，按平台规则处理重试、鉴权和去重。只有需要平台特有信息时才传入 `raw`。
+
+## 独立的应答插件
+
+```ts
+ctx.on("bot.message", async (m, {signal}) => {
+  if (!m.text.startsWith("/ask ")) return
+  const text = await ctx.request("model.generate", {
+    model: "local/echo",
+    messages: [{role: "user", content: m.text.slice(5)}],
+  }, signal)
+  await m.reply(text, {quote: true})
+})
+```
+
+`m.reply(text)` 默认不引用，两个形式都保留原平台和线程。主动发送时使用 `ctx.request("bot.send", {bot: "support", channel: "42", text: "任务完成"})`。
+
+## Telegram 示例
+
+分别打包 `examples/telegram` 和 `examples/responder`，先启用应答插件。给 Telegram 配置 Bot Token 和允许的用户数字 ID，停用已有 webhook，并保证只有一个进程轮询该 Token。启动适配器后，从白名单账户私聊发送 `/ask 你好`。应答配置中的 `quote` 设为 `no` 即可取消引用。
+
+示例使用 [Telegram Bot API](https://core.telegram.org/bots/api#getupdates) 长轮询，只处理文本。处理失败会记录更新编号并前移游标，避免阻塞后续消息。进程中断可能导致重复投递，涉及外部写入时应按消息 ID 去重。
