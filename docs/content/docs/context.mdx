@@ -38,6 +38,9 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | --- | --- | --- | --- |
 | `bot.message` | emit | Received | void |
 | `bot.send` | request | Outgoing | void |
+| `bot.sent` | emit | `Outgoing & { id?: string }` | void |
+| `bot.status` | request | `{ bot: string }` | BotStatus |
+| `bot.contacts` | request | `{ bot: string }` | BotContact[] |
 | `model.generate` | request | ModelRequest | string |
 | `agent.run` | request | ModelRequest | string |
 | `model.step` | request | StepRequest | StepResult |
@@ -63,7 +66,10 @@ type Address = {bot: string; channel: string; thread?: string}
 type Outgoing = Address & {text: string; quote?: string}
 type Incoming = Address & {
   id: string; author: string; text: string; raw?: unknown
+  authorName?: string; channelName?: string; quote?: string
 }
+type BotStatus = { name?: string; online?: boolean; detail?: string; contacts: boolean }
+type BotContact = { channel: string; thread?: string; name: string; kind?: "private" | "group" }
 type Received = Incoming & {
   reply(text: string, options?: {quote?: boolean}): Promise<void>
 }
@@ -74,6 +80,6 @@ type Received = Incoming & {
 - `models(): string[]` 给出当前可用的完整模型 ID。
 - `provider(name, models, generate, step?)` 注册一组短模型名，处理器接收完整 ID。step 为可选的原生工具调用处理器。
 - `skill(info, read)`、`tool(definition, execute)` 和 `context(transform, priority?)` 见[技能、工具与上下文](/docs/capabilities)。
-- `bot(id, send)` 返回 `(message: Omit<Incoming, "bot">) => Promise<void>`。发送函数接收 Outgoing 和 Meta。
+- `bot(id, send, options?)` 返回 `(message: Omit<Incoming, "bot">) => Promise<void>`。发送函数接收 Outgoing 和 Meta，成功可返回 `{ id: string }` 或不返回值，失败应抛错。可选项包括同步 `status()` 和可异步的 `contacts(signal)`，见[适配器示例](/docs/bots)。
 - `ui({ id, title, slot })` 声明[浏览器挂载点](/docs/webui)。同插件内 ID 唯一。
 - `action(name, (body, signal) => result)` 注册浏览器操作，超时 30 秒。参数和返回值应可 JSON 序列化。

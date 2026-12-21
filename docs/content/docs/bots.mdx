@@ -24,6 +24,50 @@ ctx.dispose(unsubscribe)
 
 适配器应过滤自己的消息，按平台规则处理重试、鉴权和去重。只有需要平台特有信息时才传入 `raw`。
 
+## 接入消息中心
+
+启用内置「消息中心」即可在工作台侧栏查看所有运行中适配器。原有的两参数注册方式支持接收入站消息、查看最近会话和输入频道 ID 主动发送。若平台提供通讯录，可增加第三个参数。
+
+```ts
+const receive = ctx.bot("office", async (message, { signal }) => {
+  const receipt = await platform.send(message.channel, message.text, {
+    replyTo: message.quote, thread: message.thread, signal,
+  })
+  return { id: String(receipt.id) }
+}, {
+  status: () => ({ name: "办公室", online: platform.connected }),
+  contacts: async (signal) => (await platform.groups(signal)).map(group => ({
+    channel: String(group.id), name: group.name, kind: "group" as const,
+  })),
+})
+```
+
+入站消息可传 `authorName`、`channelName` 和引用 ID `quote`。其他插件通过 `ctx.request("bot.status", { bot: "office" })` 查询状态，或请求 `bot.contacts` 获取联系人。未实现发现功能时，状态中的 `contacts` 为 false，联系人列表为空。
+
+发送函数成功后宿主广播 `bot.sent`，包含送到适配器的最终消息和可选平台回执 ID。观察者的异常不会使已成功的发送报错。不要把发送失败当作成功返回，否则会产生错误记录。
+
+### 直接聊天
+
+选择 Bot 和联系人，或点加号输入频道与可选话题。点击消息旁的箭头引用回复。按 Enter 发送，Shift + Enter 换行。发送直接请求 `bot.send`，不向模型提交聊天内容。其他插件仍可独立处理收到的 `bot.message`，包括自动应答。
+
+消息中心默认启用，按 Bot、频道、话题分隔会话。每个 Bot 在 `storage/bot-inbox/inbox.sqlite` 保留最近 5000 条文字记录和必要的消息元数据，原始事件不入库。清空按钮只删除对应本地会话。停用插件会停止记录并保留已有数据。消息来自本地接收与发送，未向平台拉取旧历史。
+
+服务端和浏览器都可以用 `client.call("bot-inbox", action, payload)` 操作。
+
+| action | 参数与结果 |
+| --- | --- |
+| `overview` | 传入可选的 `{ version }`，返回 bots、version 和按时间排序的 rooms。版本未变化时省略 rooms |
+| `contacts` | 传入 `{ bot }`，返回联系人 |
+| `messages` | 传入 bot、channel、可选 thread 和 before 序号，按时间正序返回最近 100 条。读取最新一页时可加 `read: true` 标记已读 |
+| `send` | 传入 bot、channel、text 和可选 thread、quote。引用必须存在于同一会话 |
+| `clear` | 传入 bot、channel 和可选 thread，清空本地记录 |
+
+### OneBot v11
+
+独立项目 `pi-bot-onebot` 使用[正向 WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws.md) 或[反向 Universal WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws-reverse.md)。在开发调试中创建同名插件，把两行配置写到该项目的 `.env.local`，运行 `bun install --frozen-lockfile` 和 `bun run dev`。开发令牌用于上传，OneBot Access Token 在安装后的插件设置中单独填写。
+
+正向默认连接 `ws://127.0.0.1:3001/`。反向默认监听 `ws://127.0.0.1:6700/onebot`，要求双方设置相同的 Access Token。首次连接会绑定机器人 QQ 号，换号请换 Bot ID。私聊与群聊可以分别设置白名单，留空代表该类全部允许。手动频道使用 `private:用户QQ号` 和 `group:群号`。支持发送文字和引用回复，收到的非文本消息显示为文字占位。
+
 ## 独立的应答插件
 
 ```ts

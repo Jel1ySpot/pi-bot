@@ -18,6 +18,12 @@ bun docs/serve.ts
 
 **信任边界**。仅监听 IPv4 回环地址，无多用户认证。请勿直接对公网开放。插件代码和宿主拥有相同的文件、网络及插件管理权限。清单摘要和文件校验不能代替代码审查。密钥在 SQLite 中明文保存，请限制数据目录权限，停机后整体备份。每个目录同时只能由一个实例使用。
 
+## 通过适配器聊天
+
+内置「消息中心」默认启用。安装并配置 Bot 适配器后，在侧栏选择消息中心、Bot 和联系人即可直接聊天，也可点加号输入频道 ID。每个 Bot 在本机保留最近 5000 条文字记录。停用消息中心会停止记录。详情见[适配器与消息](docs/content/docs/bots.mdx)。
+
+独立的 OneBot v11 项目位于同级目录 `../pi-bot-onebot`。在「安装插件 → 开发调试」创建 `pi-bot-onebot`，将宿主给出的配置写到该项目的 `.env.local`。在适配器目录执行 `bun install --frozen-lockfile` 和 `bun run dev`，然后在工作台中配置连接方式、地址与 OneBot 密钥。
+
 ## Skill 和 MCP
 
 「设置 → Skills」可填写内联指令，也可以使用 `<data_path>/storage/skills/<name>/SKILL.md`。MCP 支持 stdio 和 Streamable HTTP，默认停用。在「设置 → MCP」添加可信服务后从插件页启用。stdio 命令会以当前用户权限运行。
