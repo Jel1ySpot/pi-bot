@@ -194,3 +194,46 @@ test("lifecycle brackets teardown, isolates observers and reports rollback", asy
     "plugin.stopped:shutdown",
   ])
 })
+test("scheduled callbacks respect plugin scope and named jobs recover once after restart", async () => {
+  const path = temp(),
+    calls: string[] = []
+  let ctx!: Context
+  const plugin = builtin("tasks", (c) => {
+    ctx = c
+    c.scheduler.register("remind", (v) => {
+      calls.push(String(v))
+    })
+  })
+  let app = new Runtime(path, [plugin])
+  await app.start()
+  const cancel = ctx.scheduler.after(10, () => {
+    calls.push("cancelled")
+  })
+  expect(cancel()).toBe(true)
+  ctx.scheduler.at(new Date(), () => {
+    calls.push("at")
+  })
+  ctx.scheduler.after(4, () => {
+    calls.push("after")
+  })
+  await Bun.sleep(25)
+  expect(calls).toEqual(["at", "after"])
+  ctx.scheduler.after(200, () => {
+    calls.push("leak")
+  })
+  const id = ctx.scheduler.schedule("remind", Date.now() + 30000, "cancelled")
+  expect(ctx.scheduler.cancel(id)).toBe(true)
+  ctx.scheduler.schedule("remind", Date.now() + 100, "wake")
+  expect(ctx.scheduler.list()).toHaveLength(1)
+  await app.close()
+  await Bun.sleep(225)
+  app = new Runtime(path, [plugin])
+  await app.start()
+  await Bun.sleep(20)
+  expect(calls).toEqual(["at", "after", "wake"])
+  expect(ctx.scheduler.list()).toHaveLength(0)
+  await app.plugins.reload("tasks")
+  await Bun.sleep(10)
+  expect(calls).toHaveLength(3)
+  await app.close()
+})

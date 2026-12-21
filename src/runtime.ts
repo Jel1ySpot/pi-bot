@@ -4,6 +4,7 @@ import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, M
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
 import { createMemory } from "./memory"
+import { PluginScheduler } from "./scheduler"
 import { Packages, identifier, check, sha } from "./packages"
 import { Database } from "bun:sqlite"
 import { join, resolve } from "node:path"
@@ -22,6 +23,7 @@ type Definition = {
 }
 type Action = Parameters<Context["action"]>[1]
 class Scope {
+  scheduler?: PluginScheduler
   stop = new AbortController()
   actions = new Map<string, Action>()
   extensions: Extension[] = []
@@ -53,6 +55,7 @@ export class Runtime {
   private busy = new Set<string>()
   readonly root: string
   private closing = false
+  private started = false
   private lifecycle = this.bus.scope("$runtime", new AbortController().signal)
   private async notify(event: PluginEvent, def: Definition, reason: LifecycleReason) {
     const { id, version } = def.manifest
@@ -65,6 +68,7 @@ export class Runtime {
     } catch {
       console.warn("Lifecycle listener failed", event, id)
     }
+    if (event === "plugin.started" && this.started) this.live.get(id)?.scheduler?.start()
   }
   private async appEvent(event: "app.ready" | "app.stopping") {
     const running = Object.freeze([...this.live.keys()])
@@ -81,6 +85,7 @@ export class Runtime {
     this.db = new Database(join(this.root, "pi.sqlite"), { create: true })
     this.db.exec(`PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000;
    CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY, definition TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS scheduled(owner TEXT,id TEXT,name TEXT,at INTEGER,payload TEXT,PRIMARY KEY(owner,id));
    CREATE TABLE IF NOT EXISTS kv(owner TEXT,key TEXT,value TEXT,PRIMARY KEY(owner,key));`)
     for (const row of this.db
       .query<{ definition: string }, []>("SELECT definition FROM plugins")
@@ -116,6 +121,8 @@ export class Runtime {
         }
       }
     await this.appEvent("app.ready")
+    this.started = true
+    for (const s of this.live.values()) s.scheduler?.start()
   }
   async close() {
     this.closing = true
@@ -132,6 +139,7 @@ export class Runtime {
     const id = def.manifest.id,
       signal = scope.stop.signal
     const events = this.bus.scope(id, signal, () => scope.ready)
+    scope.scheduler = new PluginScheduler(this.db, id, signal)
     const dataPath = join(this.root, "storage", id)
     mkdirSync(dataPath, { recursive: true })
     const dynamic: Settings = {}
@@ -145,6 +153,7 @@ export class Runtime {
     )
     return {
       ...events,
+      scheduler: scope.scheduler,
       values,
       settings: {
         register(schema, validate) {
@@ -409,7 +418,10 @@ export class Runtime {
         const def = this.find(id)
         check(def.source, "内置插件只能停用")
         await this.stop(id, "uninstall")
-        this.db.run("DELETE FROM plugins WHERE id=?", [id])
+        this.db.transaction(() => {
+          this.db.run("DELETE FROM plugins WHERE id=?", [id])
+          this.db.run("DELETE FROM scheduled WHERE owner=?", [id])
+        })()
         this.definitions.delete(id)
         this.errors.delete(id)
         await rm(join(this.packages.root, id), { recursive: true, force: true })

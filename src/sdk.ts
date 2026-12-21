@@ -132,7 +132,19 @@ export type Extension = {
   title: string
   slot: "page" | "chat.header" | "chat.composer" | "chat.message" | "settings"
 }
+export type ScheduledJob = { id: string; name: string; at: number }
+export type TimerCallback = (signal: AbortSignal) => Maybe<void>
+export type JobHandler = (payload: unknown, signal: AbortSignal) => Maybe<void>
+export interface Scheduler {
+  after(delayMs: number, fn: TimerCallback): () => boolean
+  at(when: Date | number, fn: TimerCallback): () => boolean
+  register(name: string, fn: JobHandler): void
+  schedule(name: string, when: Date | number, payload?: unknown): string
+  list(): ScheduledJob[]
+  cancel(id: string): boolean
+}
 export interface Context {
+  readonly scheduler: Scheduler
   readonly settings: {
     register<const S extends Settings>(
       schema: S,
