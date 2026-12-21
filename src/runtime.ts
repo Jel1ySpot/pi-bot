@@ -46,7 +46,7 @@ class Scope {
     }
   }
 }
-export type Builtin = { manifest: Manifest; plugin: Plugin; enabled: boolean }
+export type Builtin = { previousId?: string; manifest: Manifest; plugin: Plugin; enabled: boolean }
 export class Runtime {
   readonly chat: Chat
   readonly bus = new Bus()
@@ -111,7 +111,29 @@ export class Runtime {
       const def: Definition = JSON.parse(row.definition)
       if (def.source) this.definitions.set(def.manifest.id, def)
     }
-    for (const { manifest, plugin, enabled } of builtins) {
+    for (const { manifest, plugin, enabled, previousId } of builtins) {
+      check(!this.definitions.has(manifest.id), "内置插件 ID 与现有插件冲突：" + manifest.id)
+      if (previousId) {
+        const legacy = this.db
+          .query<{ definition: string }, [string]>("SELECT definition FROM plugins WHERE id=?")
+          .get(previousId)
+        if (legacy) {
+          const old: Definition = JSON.parse(legacy.definition)
+          if (!old.source) {
+            const migrated: Definition = {
+              manifest,
+              enabled: old.enabled,
+              config: old.config,
+              salt: crypto.randomUUID(),
+            }
+            this.db.run("UPDATE OR IGNORE plugins SET id=?,definition=? WHERE id=?", [
+              manifest.id,
+              JSON.stringify(migrated),
+              previousId,
+            ])
+          }
+        }
+      }
       const row = this.db
         .query<{ definition: string }, [string]>("SELECT definition FROM plugins WHERE id=?")
         .get(manifest.id)

@@ -10,7 +10,7 @@ import { getDefaultModelDiscoveryBaseUrl } from "@oh-my-pi/pi-catalog/provider-m
 import {
   isBuiltinApi,
   streamSimple,
-  type Context as OmpContext,
+  type Context as ProviderContext,
   type KnownApi,
 } from "@oh-my-pi/pi-ai"
 import { defineSettings, type InferSettings, type Message, type Values } from "./sdk"
@@ -74,7 +74,7 @@ for (const id of [...providers].sort()) {
   const model = models.find((m) => m.id === main)?.id ?? models[0]?.id ?? main ?? ""
   presets[id] = { provider: id, api: models.length ? "auto" : api, models: [model], base, key: "" }
 }
-export const ompSettings = defineSettings({
+export const providerSettings = defineSettings({
   providers: {
     type: "array",
     label: "模型提供方",
@@ -83,7 +83,7 @@ export const ompSettings = defineSettings({
       type: "object",
       label: "提供方",
       properties: {
-        preset: { type: "select", label: "OMP 预设", options: Object.keys(presets), presets },
+        preset: { type: "select", label: "提供方预设", options: Object.keys(presets), presets },
         api: {
           type: "select",
           label: "API 格式",
@@ -180,7 +180,7 @@ export const ompSettings = defineSettings({
     },
   },
 })
-type Profile = InferSettings<typeof ompSettings>["providers"][number]
+type Profile = InferSettings<typeof providerSettings>["providers"][number]
 function resolveModel(p: Profile, id: string): Model {
   const known = chatModels(p.preset).find((m) => m.id === id)
   const fallback = chatModels(p.preset)[0]
@@ -215,8 +215,8 @@ function resolveModel(p: Profile, id: string): Model {
     maxTokens,
   })
 }
-function context(messages: Message[], model: Model): OmpContext {
-  const history: OmpContext = { systemPrompt: [], messages: [] }
+function context(messages: Message[], model: Model): ProviderContext {
+  const history: ProviderContext = { systemPrompt: [], messages: [] }
   for (const { role, content } of messages) {
     const timestamp = Date.now()
     if (role === "system") history.systemPrompt!.push(content)
@@ -242,19 +242,22 @@ function context(messages: Message[], model: Model): OmpContext {
   }
   return history
 }
-export const omp: Builtin = {
+export const modelService: Builtin = {
+  previousId: "omp",
   enabled: true,
   manifest: {
     api: 1,
-    id: "omp",
+    id: "model-service",
+    modelProvider: "multi",
+    settings: providerSettings,
     version: "1.0.0",
-    name: "OMP 模型服务",
+    name: "模型服务",
     description: "管理多个模型提供方、自定义地址与 API 格式。",
     files: {},
   },
   plugin: {
     setup(c) {
-      const { providers } = c.settings.register(ompSettings)
+      const { providers } = c.values as InferSettings<typeof providerSettings>
       c.action("discover", async (body, signal) => {
         check(
           object(body) &&

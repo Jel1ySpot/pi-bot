@@ -52,6 +52,10 @@ export function validate(m: Manifest) {
     )
     check(typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash), "无效的 SHA-256")
   }
+  check(
+    m.modelProvider === undefined || m.modelProvider === "single" || m.modelProvider === "multi",
+    "无效的提供方类型",
+  )
   if (m.settings !== undefined) validateSettings(m.settings)
 }
 export type Download = (url: URL, limit: number) => Promise<Uint8Array>

@@ -2,12 +2,50 @@ import { test, expect } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { omp, formats, presets } from "../src/omp"
+import { modelService, formats, presets } from "../src/providers"
 import { Runtime } from "../src/runtime"
 import { isBuiltinApi } from "@oh-my-pi/pi-ai"
 import { getBundledModels, getBundledProviders } from "@oh-my-pi/pi-catalog"
 
-test("OMP presets cover the installed chat catalog and dispatch custom OpenAI and Ollama formats", async () => {
+test("upgrade preserves disabled provider profiles and never exposes old labels or keys", async () => {
+  const root = mkdtempSync(join(tmpdir(), "profile-upgrade-"))
+  const previous = new Runtime(root)
+  const profile = {
+    provider: "legacy",
+    models: ["one"],
+    base: "http://127.0.0.1:9999/v1",
+    key: "test-private",
+    api: "openai-completions",
+  }
+  const id = modelService.previousId!
+  previous.db.run("INSERT INTO plugins VALUES(?,?)", [
+    id,
+    JSON.stringify({
+      manifest: { id },
+      enabled: false,
+      dynamic: { providers: { label: "old-label" } },
+      config: { providers: [profile] },
+    }),
+  ])
+  await previous.close()
+  const app = new Runtime(root, [modelService])
+  try {
+    await app.start()
+    const [info] = app.plugins.list()
+    expect(info?.enabled).toBe(false)
+    expect(info?.manifest.id).toBe("model-service")
+    expect(JSON.stringify(info)).not.toContain("old-label")
+    expect(JSON.stringify(info)).not.toContain("test-private")
+    expect(app.db.query("SELECT id FROM plugins WHERE id=?").get(id)).toBeNull()
+    await app.plugins.enable("model-service")
+    expect(app.models()).toEqual(["legacy/one"])
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("Provider presets cover the installed chat catalog and dispatch custom OpenAI and Ollama formats", async () => {
   expect(formats.every(isBuiltinApi)).toBe(true)
   for (const id of getBundledProviders()) {
     if (getBundledModels(id).some((m) => isBuiltinApi(m.api))) expect(presets[id]).toBeDefined()
@@ -51,8 +89,8 @@ test("OMP presets cover the installed chat catalog and dispatch custom OpenAI an
       })
     },
   })
-  const root = mkdtempSync(join(tmpdir(), "omp-"))
-  let app = new Runtime(root, [omp])
+  const root = mkdtempSync(join(tmpdir(), "providers-"))
+  let app = new Runtime(root, [modelService])
   try {
     await app.start()
     const base = server.url.origin
@@ -69,17 +107,24 @@ test("OMP presets cover the installed chat catalog and dispatch custom OpenAI an
       { provider: "custom-b", models: ["two"], base, key: "test-key", api: "ollama-chat" },
       { ...presets.anthropic!, enabled: false },
     ]
-    await app.plugins.configure("omp", { providers })
+    await app.plugins.configure("model-service", { providers })
     expect(app.models()).toEqual(["custom-a/path/one", "custom-b/two"])
     expect(JSON.stringify(app.plugins.list())).not.toContain("test-secret")
     const saved = (app.plugins.list()[0]!.values.providers as import("../src/sdk").Values[])[0]!
-    expect(await app.action("omp", "discover", saved, AbortSignal.timeout(2000))).toEqual({
-      ids: ["path/one", "two"],
-      live: true,
-    })
+    expect(await app.action("model-service", "discover", saved, AbortSignal.timeout(2000))).toEqual(
+      {
+        ids: ["path/one", "two"],
+        live: true,
+      },
+    )
     expect(String(discoveryAuth)).toBe("Bearer test-secret")
     await expect(
-      app.action("omp", "discover", { ...saved, base: base + "/other" }, AbortSignal.timeout(2000)),
+      app.action(
+        "model-service",
+        "discover",
+        { ...saved, base: base + "/other" },
+        AbortSignal.timeout(2000),
+      ),
     ).rejects.toThrow("地址")
     const c = app.bus.scope("web", new AbortController().signal)
     for (const model of app.models()) {
@@ -101,7 +146,7 @@ test("OMP presets cover the installed chat catalog and dispatch custom OpenAI an
     expect(generation.top_p).toBe(0.85)
     expect(generation.max_tokens ?? generation.max_completion_tokens).toBe(1234)
     await app.close()
-    app = new Runtime(root, [omp])
+    app = new Runtime(root, [modelService])
     await app.start()
     expect(app.models()).toHaveLength(2)
   } finally {

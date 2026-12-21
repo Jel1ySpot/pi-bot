@@ -1,5 +1,5 @@
 import type { Builtin } from "./runtime"
-import { omp } from "./omp"
+import { modelService } from "./providers"
 import type { Handler } from "./sdk"
 import { check } from "./packages"
 
@@ -77,6 +77,7 @@ export const builtins: Builtin[] = [
     manifest: {
       ...info,
       id: "local",
+      modelProvider: "single",
       name: "Local Echo",
       description: "无需密钥即可测试消息、流式输出和插件。不会调用 AI。",
     },
@@ -91,6 +92,7 @@ export const builtins: Builtin[] = [
     manifest: {
       ...info,
       id: "openai",
+      modelProvider: "single",
       name: "OpenAI 兼容服务",
       description: "连接支持 Chat Completions 的云端服务或本地模型。",
       settings: {
@@ -140,5 +142,5 @@ export const builtins: Builtin[] = [
       },
     },
   },
-  omp,
+  modelService,
 ]

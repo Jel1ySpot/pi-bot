@@ -130,6 +130,7 @@ export type Manifest = {
   /** relative paths mapped to lowercase SHA-256 digests, including plugin.js */
   files: Record<string, string>
   settings?: Settings
+  modelProvider?: "single" | "multi"
 }
 export type Extension = {
   id: string
