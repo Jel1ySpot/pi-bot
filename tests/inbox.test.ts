@@ -10,9 +10,9 @@ import { sha } from "../src/packages"
 
 test("inbox shares actions across transports, scopes history by bot/channel/thread and only records successful sends", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-inbox-"))
-  let app = await serve(root, 0)
+  let app = await serve(root, 0, undefined, "test-key")
   try {
-    const client = httpClient(app.server.url + "api/")
+    const client = httpClient(app.server.url + "api/", "test-key")
     const local = app.runtime.client("tester", new AbortController().signal)
     const { id, token } = await local.plugins.develop("mock")
     const js = Buffer.from(`export default {setup(ctx){

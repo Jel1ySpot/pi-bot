@@ -3,14 +3,20 @@ export type Frame =
   { type: "delta"; text: string } | { type: "end"; conversation: string; turn: Turn }
 
 /** Fetch transport. Also usable from Bun without importing React or the runtime. */
-export function httpClient(base = "/api/"): Client {
+export function httpClient(base = "/api/", key?: string, onUnauthorized?: () => void): Client {
   async function post(route: string, data: unknown = {}, signal?: AbortSignal) {
     const res = await fetch(base + route, {
       method: "POST",
       signal,
-      headers: { "Content-Type": "application/json", "X-Pi": "1" },
+      redirect: "error",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Pi": "1",
+        ...(key ? { Authorization: "Bearer " + key } : {}),
+      },
       body: JSON.stringify(data),
     })
+    if (res.status === 401) onUnauthorized?.()
     if (!res.ok) throw Error((await res.json()).error ?? "请求失败")
     return res
   }

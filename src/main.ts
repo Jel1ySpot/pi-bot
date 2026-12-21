@@ -33,6 +33,8 @@ async function launch() {
   const { serve } = await import("./server")
   const app = await serve(path, port)
   console.log("Pi Bot · http://127.0.0.1:" + app.server.port + " · " + app.runtime.root)
+  if (process.env.PI_BOT_KEY === undefined)
+    console.log("WebUI / MCP 访问密钥文件 · " + app.runtime.root + "/access.key")
   return app
 }
 const app = await launch()

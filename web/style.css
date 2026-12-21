@@ -338,6 +338,45 @@ dialog {
   text-align: center;
   margin: auto 0 21px;
 }
+.login {
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  padding: 20px;
+  overflow: auto;
+  background: var(--side);
+}
+.login form {
+  display: grid;
+  gap: 12px;
+  width: min(390px, 100%);
+  padding: clamp(22px, 6vw, 36px);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+.login h1 {
+  text-align: center;
+  margin-bottom: 12px;
+  font-size: 23px;
+}
+.login input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.login p {
+  color: var(--muted);
+}
+.login [role="alert"] {
+  color: #d44949;
+}
+.login button {
+  margin-top: 8px;
+}
 .heroBot {
   width: 146px;
   display: block;

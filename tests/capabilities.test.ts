@@ -245,9 +245,9 @@ test("HTTP Client chat -> native model step -> Streamable HTTP MCP -> model resu
       })
     },
   })
-  const app = await serve(dir, 0)
+  const app = await serve(dir, 0, undefined, "test-key")
   try {
-    const client = httpClient(app.server.url + "api/")
+    const client = httpClient(app.server.url + "api/", "test-key")
     const base = server.url.origin
     await client.settings.update("mcp", {
       servers: [

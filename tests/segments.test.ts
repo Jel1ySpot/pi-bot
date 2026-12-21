@@ -116,9 +116,9 @@ test("rich replies, history, member discovery, lazy media, expansion, restart an
 
 test("HTTP upload accepts a binary attachment over 512 KiB and leaves history lightweight", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-parts-http-"))
-  const app = await serve(root, 0)
+  const app = await serve(root, 0, undefined, "test-key")
   try {
-    const client = httpClient(app.server.url + "api/")
+    const client = httpClient(app.server.url + "api/", "test-key")
     const { id, token } = await client.plugins.develop("rich")
     const js = Buffer.from(
       'export default {setup(c){c.bot("mock",()=>{},{status:()=>({segments:["file"]})})}}',

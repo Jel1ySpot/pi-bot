@@ -1,7 +1,7 @@
 import { localClient } from "./client"
 import { message as rich, mediaSource } from "./segments"
 import { contextPipeline, extensions } from "./capabilities"
-import type { Settings, Values, SettingsManager } from "./sdk"
+import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
 import { appSchema } from "./settings"
 import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
@@ -34,6 +34,7 @@ class Scope {
   scheduler?: PluginScheduler
   stop = new AbortController()
   actions = new Map<string, Action>()
+  routes = new Map<string, WebHandler>()
   extensions: Extension[] = []
   providers = new Map<string, string[]>()
   bots = new Set<string>()
@@ -229,6 +230,12 @@ export class Runtime {
       signal,
     )
   }
+  webRoute(method: string, path: string) {
+    for (const [id, scope] of this.live) {
+      const handler = scope.routes.get(method + " " + path)
+      if (scope.ready && handler && !this.closing) return { handler, signal: scope.stop.signal, id }
+    }
+  }
   private context(def: Definition, scope: Scope): Context {
     const id = def.manifest.id,
       signal = scope.stop.signal
@@ -305,6 +312,22 @@ export class Runtime {
           "无效或重复的组件 ID",
         )
         scope.extensions.push(extension)
+      },
+      route: (method, path, handler) => {
+        signal.throwIfAborted()
+        check(!scope.ready, "请在 setup 中注册路由")
+        check(
+          /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(method) &&
+            typeof handler === "function" &&
+            typeof path === "string" &&
+            /^\/[\w-]+(?:\/[\w-][\w.-]*)*$/.test(path) &&
+            !/^\/(api|auth|npm|plugin)(\/|$)/.test(path) &&
+            (path !== "/mcp" || id === "mcp-server"),
+          "无效或保留的 Web 路由",
+        )
+        const key = method + " " + path
+        check(![...this.live.values()].some((s) => s.routes.has(key)), "Web 路由重复：" + key)
+        scope.routes.set(key, handler)
       },
       action: (name, fn) => {
         check(identifier.test(name) && !scope.actions.has(name), "无效或重复的操作")

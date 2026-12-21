@@ -279,6 +279,9 @@ export interface Client {
   readonly chat: AsyncMethods<ChatManager>
   call<T = unknown>(plugin: string, action: string, payload?: unknown): Promise<T>
 }
+export type WebMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
+/** request.signal tracks the transport. The client and signal also stop on plugin unload. */
+export type WebHandler = (request: Request, client: Client, signal: AbortSignal) => Maybe<Response>
 export interface Context {
   readonly client: Client
   readonly chat: ChatManager
@@ -326,6 +329,7 @@ export interface Context {
     options?: BotOptions,
   ): (message: Omit<Incoming, "bot">) => Promise<void>
   ui(extension: Extension): void
+  route(method: WebMethod, path: string, handler: WebHandler): void
   action(name: string, fn: (body: unknown, signal: AbortSignal) => Maybe<unknown>): void
   dispose(fn: () => Maybe<void>): void
 }

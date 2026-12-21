@@ -6,13 +6,18 @@ import { serve } from "../src/server"
 import { completions } from "../src/builtins"
 test("stream, regenerate, stop, recover history and enforce same origin", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-api-"))
-  const app = await serve(root, 0)
+  const app = await serve(root, 0, undefined, "test-key")
   try {
     const base = app.server.url + "api/"
     const post = (route: string, data: unknown, origin?: string) =>
       fetch(base + route, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-pi": "1", ...(origin ? { origin } : {}) },
+        headers: {
+          "content-type": "application/json",
+          "x-pi": "1",
+          authorization: "Bearer test-key",
+          ...(origin ? { origin } : {}),
+        },
         body: JSON.stringify(data),
       })
     const id = crypto.randomUUID()

@@ -162,9 +162,9 @@ test("plugin Client without a web server shares the public contract and signals 
 })
 test("fetch Client runs the same contract through the loopback transport", async () => {
   const root = mkdtempSync(join(tmpdir(), "remote-client-"))
-  const app = await serve(root, 0, fixture(root))
+  const app = await serve(root, 0, fixture(root), "test-key")
   try {
-    await contract(httpClient(app.server.url + "api/"))
+    await contract(httpClient(app.server.url + "api/", "test-key"))
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true })

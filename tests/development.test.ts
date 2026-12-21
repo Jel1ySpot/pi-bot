@@ -124,11 +124,11 @@ for (const http of [false, true])
     "development keys, reload, rollback and revocation via " + (http ? "HTTP" : "local client"),
     async () => {
       const root = mkdtempSync(join(tmpdir(), "pi-dev-"))
-      const app = await serve(root, 0)
+      const app = await serve(root, 0, undefined, "test-key")
       try {
         await contract(
           http
-            ? httpClient(app.server.url + "api/")
+            ? httpClient(app.server.url + "api/", "test-key")
             : app.runtime.client("tester", new AbortController().signal),
           app.runtime,
         )

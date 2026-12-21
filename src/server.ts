@@ -1,11 +1,13 @@
 import { handleApi } from "./http"
+import { access, unauthorized } from "./auth"
 import { initializer } from "./scaffold"
 import { join, resolve } from "node:path"
 import { Runtime } from "./runtime"
 import { builtins } from "./builtins"
 import type { Packages } from "./packages"
 
-export async function serve(path: string, port = 3210, packages?: Packages) {
+export async function serve(path: string, port = 3210, packages?: Packages, key?: string) {
+  const sessions = access(path, key)
   const runtime = new Runtime(
     path,
     [
@@ -49,10 +51,37 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
       )
         return new Response("Forbidden", { status: 403 })
       try {
+        const auth = sessions.authenticate(req, server.port!)
+        if (url.pathname.startsWith("/auth/")) return auth.handle(url.pathname)
+        if (
+          ((url.pathname.startsWith("/api/") && url.pathname !== "/api/dev/push") ||
+            url.pathname.startsWith("/plugin/")) &&
+          !auth.allowed
+        )
+          return unauthorized()
         if (req.method === "POST" && url.pathname.startsWith("/api/")) {
           const route = url.pathname.slice(5)
           if (route === "send" || route === "watch") server.timeout(req, 0)
-          return await handleApi(runtime.client("$http", req.signal), route, req)
+          return await handleApi(runtime.client("$http", auth.signal), route, req)
+        }
+        const route = runtime.webRoute(req.method, url.pathname)
+        if (route) {
+          const browser = auth.allowed && req.headers.get("x-pi") === "1" && url.pathname !== "/mcp"
+          if (!auth.bearer && !browser) return unauthorized()
+          const headers = new Headers(req.headers)
+          headers.delete("authorization")
+          headers.delete("cookie")
+          const signal = AbortSignal.any([auth.signal, route.signal])
+          const request = new Request(req, { headers })
+          server.timeout(req, 0)
+          const response = await route.handler(request, runtime.client(route.id, signal), signal)
+          const outgoing = new Headers(response.headers)
+          outgoing.set("Cache-Control", "no-store")
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: outgoing,
+          })
         }
         if (req.method === "GET") {
           if (url.pathname.startsWith("/npm/")) return await initializer(url)
@@ -89,6 +118,7 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
     runtime,
     async close() {
       const stopped = server.stop(true)
+      sessions.close()
       await stopped
       await runtime.close()
     },

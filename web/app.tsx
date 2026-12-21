@@ -30,8 +30,9 @@ import {
   SquarePen,
   AudioLines,
   Settings,
+  LogOut,
 } from "lucide-react"
-import { client, type State, extensionList } from "./api"
+import { client, type State, extensionList, session } from "./api"
 import { Mount } from "./extensions"
 import { Admin } from "./admin"
 import type { Turn, Thread } from "../src/sdk"
@@ -398,6 +399,16 @@ function App() {
             <Settings />
             设置
           </button>
+          <button
+            onClick={() =>
+              session("logout")
+                .then(() => location.reload())
+                .catch(showError)
+            }
+          >
+            <LogOut />
+            退出登录
+          </button>
         </footer>
       </aside>
       <main>
@@ -649,4 +660,65 @@ function App() {
     </div>
   )
 }
-createRoot(document.getElementById("root")!).render(<App />)
+function Workbench() {
+  const [signedIn, setSignedIn] = useState<boolean>()
+  const [error, report] = useState("")
+  const [pending, busy] = useState(false)
+  useEffect(() => {
+    const login = () => setSignedIn(false)
+    window.addEventListener("pi:login", login)
+    session("session")
+      .then(setSignedIn)
+      .catch(() => {
+        login()
+        report("无法连接到 Pi Bot，请检查服务后重试")
+      })
+    return () => window.removeEventListener("pi:login", login)
+  }, [])
+  if (signedIn === undefined) return null
+  if (signedIn) return <App />
+  return (
+    <div className="login">
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault()
+          const input = event.currentTarget.elements.namedItem("key") as HTMLInputElement
+          const key = input.value.trim()
+          input.value = ""
+          busy(true)
+          report("")
+          try {
+            if (/^[\x21-\x7e]{1,512}$/.test(key) && (await session("login", key))) setSignedIn(true)
+            else report("访问密钥无效，请重新输入")
+          } catch {
+            report("无法连接到 Pi Bot，请稍后重试")
+          } finally {
+            busy(false)
+          }
+        }}
+      >
+        <Bot large />
+        <h1>登录 Pi Bot</h1>
+        <label htmlFor="access-key">访问密钥</label>
+        <input
+          id="access-key"
+          name="key"
+          type="password"
+          autoComplete="current-password"
+          required
+          autoFocus
+          maxLength={512}
+        />
+        <p>
+          默认密钥保存在数据目录的 <code>access.key</code> 中。若已设置 <code>PI_BOT_KEY</code>
+          ，请使用该值。
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={pending}>
+          {pending ? "正在登录…" : "登录"}
+        </button>
+      </form>
+    </div>
+  )
+}
+createRoot(document.getElementById("root")!).render(<Workbench />)
