@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { BrowserAPI, Plugin } from "../src/sdk"
-import { api, type UI } from "./api"
+import { client, type UI } from "./api"
 
 export function Mount({
   ext,
@@ -26,6 +26,7 @@ export function Mount({
         if (closed) return
         if (!plugin.mount) throw Error("缺少 mount")
         cleanup = plugin.mount(node, ext, {
+          client,
           settings: form.current
             ? { get: (k) => form.current?.get(k) ?? "", set: (k, v) => form.current?.set(k, v) }
             : undefined,
@@ -33,7 +34,7 @@ export function Mount({
           message,
           asset: (path) => base + "assets/" + path,
           insert: (text) => ref.current?.(text),
-          call: (name, payload) => api("action", { id: ext.plugin, name, payload }),
+          call: (name, payload) => client.call(ext.plugin, name, payload),
         })
       })
       .catch((e) => {

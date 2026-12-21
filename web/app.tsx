@@ -1,3 +1,4 @@
+import { Preferences } from "./settings"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import Markdown from "react-markdown"
@@ -28,11 +29,12 @@ import {
   ArrowDown,
   SquarePen,
   AudioLines,
+  Settings,
 } from "lucide-react"
-import { api, post, type State, extensionList } from "./api"
+import { client, type State, extensionList } from "./api"
 import { Mount } from "./extensions"
 import { Admin } from "./admin"
-import type { Turn, Frame, Thread } from "../src/chat"
+import type { Turn, Thread } from "../src/sdk"
 
 function Bot({ large = false }: { large?: boolean }) {
   return (
@@ -117,7 +119,10 @@ function App() {
   const extensions = extensionList(state.plugins)
   const pages = extensions.filter((e) => e.slot === "page")
   const active = pages.find((e) => e.key === tab)
-  const selected = state.models.includes(model) ? model : (state.models[0] ?? "")
+  const prefs = state.preferences
+  const display = state.plugins.find((p) => p.manifest.id === "webui" && p.running)?.values
+  const selected =
+    [model, prefs?.defaultModel].find((m) => m && state.models.includes(m)) ?? state.models[0] ?? ""
   const fresh = !thread && !turns.length
   function choose(m: string) {
     pick(m)
@@ -129,7 +134,7 @@ function App() {
   }
   async function refresh() {
     const version = ++revision.current
-    const data = await api<State>("state")
+    const data = await client.state()
     if (version === revision.current) set(data)
   }
   useEffect(() => {
@@ -162,6 +167,26 @@ function App() {
     const el = log.current
     if (el && pinned.current) el.scrollTop = el.scrollHeight
   }, [turns, tab])
+  const updated = state.threads.find((t) => t.id === thread)?.updated
+  useEffect(() => {
+    if (!thread || pending || loading) return
+    if (updated === undefined) {
+      current.current = ""
+      select("")
+      show([])
+      return
+    }
+    let canceled = false
+    client.chat
+      .history(thread)
+      .then((history) => {
+        if (!canceled && current.current === thread) show(history)
+      })
+      .catch(showError)
+    return () => {
+      canceled = true
+    }
+  }, [thread, updated, pending, loading])
   function navigate(next: string) {
     go(next)
     menu(false)
@@ -180,7 +205,7 @@ function App() {
     setAway(false)
     try {
       if (id) {
-        const history = await api<Turn[]>("history", { id })
+        const history = await client.chat.history(id)
         if (current.current === id) show(history)
       }
     } catch (e) {
@@ -194,7 +219,8 @@ function App() {
     const data = { id: t.id, title: remove ? undefined : prompt("重命名会话", t.title) }
     if (remove ? !confirm("确定删除此会话和全部消息？") : !data.title?.trim()) return
     try {
-      await api(remove ? "delete" : "rename", data)
+      if (remove) await client.chat.delete(t.id)
+      else await client.chat.rename(t.id, data.title!)
       if (remove && thread === t.id) await change()
       await refresh()
     } catch (e) {
@@ -223,11 +249,6 @@ function App() {
     pinned.current = true
     let started = false
     try {
-      const res = await post("send", { id, text, model: selected, retry })
-      started = true
-      current.current = id
-      select(id)
-      if (!retry) write("")
       const prefix: Turn[] = retry
         ? turns.slice(0, -1)
         : [
@@ -240,36 +261,36 @@ function App() {
               status: "complete",
             },
           ]
-      show([...prefix, placeholder])
-      const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
-      let buf = "",
-        answer = "",
-        done = false
-      for (;;) {
-        const chunk = await reader.read()
-        if (chunk.done) break
-        buf += chunk.value
-        const lines = buf.split("\n")
-        buf = lines.pop()!
-        for (const line of lines) {
-          const f: Frame = JSON.parse(line)
-          if (f.type === "end") {
-            done = true
-            show([...prefix, f.turn])
-          } else answer += f.text
-        }
-        if (!done) show([...prefix, { ...placeholder, content: answer }])
+      let answer = ""
+      const options = {
+        conversation: id,
+        model: selected,
+        started() {
+          started = true
+          current.current = id
+          select(id)
+          if (!retry) write("")
+          show([...prefix, placeholder])
+        },
+        delta(chunk: string) {
+          answer += chunk
+          show([...prefix, { ...placeholder, content: answer }])
+        },
       }
-      if (!done) throw Error("连接已中断")
+      const { turn } = await (retry
+        ? client.chat.retry(id, options)
+        : client.chat.send(text, options))
+      show([...prefix, turn])
     } catch (e) {
       showError(e)
       if (started)
-        await api<Turn[]>("history", { id })
+        await client.chat
+          .history(id)
           .then(show)
           .catch(() => {})
     } finally {
+      await refresh().catch(showError)
       busy(false)
-      refresh().catch(showError)
       input.current?.focus()
     }
   }
@@ -347,6 +368,13 @@ function App() {
             <Puzzle />
             插件<span className="count">{state.plugins.filter((p) => p.running).length}</span>
           </button>
+          <button
+            className={tab === "settings" ? "selected" : ""}
+            onClick={() => navigate("settings")}
+          >
+            <Settings />
+            设置
+          </button>
         </footer>
       </aside>
       <main>
@@ -400,7 +428,11 @@ function App() {
             {error} ×
           </button>
         )}
-        {tab === "models" || tab === "plugins" ? (
+        {tab === "settings" ? (
+          <div className="scroll">
+            <Preferences state={state} refresh={refresh} />
+          </div>
+        ) : tab === "models" || tab === "plugins" ? (
           <div className="scroll">
             <Admin
               key={tab}
@@ -499,6 +531,7 @@ function App() {
                     if (
                       e.key === "Enter" &&
                       !e.shiftKey &&
+                      (display?.shortcut !== "Ctrl + Enter" || e.ctrlKey || e.metaKey) &&
                       !e.nativeEvent.isComposing &&
                       e.keyCode !== 229
                     ) {
@@ -536,7 +569,7 @@ function App() {
                     <button
                       className="send"
                       title="停止生成"
-                      onClick={() => api("stop", { id: thread }).catch(showError)}
+                      onClick={() => client.chat.stop(thread).catch(showError)}
                     >
                       <Square fill="currentColor" />
                     </button>
@@ -552,7 +585,7 @@ function App() {
                   )}
                 </div>
               </div>
-              {fresh && (
+              {fresh && display?.prompts !== false && (
                 <div className="prompts">
                   {prompts.map(({ name, icon: Icon, text }) => (
                     <button key={name} onClick={() => insert(text)}>
@@ -576,7 +609,7 @@ function App() {
                 </button>
               </>
             ) : (
-              "Enter 发送 · Shift + Enter 换行"
+              (display?.shortcut ?? "Enter") + " 发送 · Shift + Enter 换行"
             )}
           </div>
         )}

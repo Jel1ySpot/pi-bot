@@ -1,13 +1,33 @@
+import { handleApi } from "./http"
 import { join, resolve } from "node:path"
-import { Chat } from "./chat"
 import { Runtime } from "./runtime"
 import { builtins } from "./builtins"
-import { check, type Packages } from "./packages"
+import type { Packages } from "./packages"
 
 export async function serve(path: string, port = 3210, packages?: Packages) {
-  const runtime = new Runtime(path, builtins, packages)
-  const chat = new Chat(runtime)
-  const plugins = runtime.plugins
+  const runtime = new Runtime(
+    path,
+    [
+      ...builtins,
+      {
+        manifest: {
+          api: 1,
+          id: "webui",
+          version: "1.0.0",
+          files: {},
+          name: "WebUI",
+          description: "浏览器聊天偏好设置。",
+          settings: {
+            shortcut: { type: "select", label: "发送快捷键", options: ["Enter", "Ctrl + Enter"] },
+            prompts: { type: "boolean", label: "显示快捷提示词", default: true },
+          },
+        },
+        enabled: true,
+        plugin: { setup() {} },
+      },
+    ],
+    packages,
+  )
   const web = resolve(import.meta.dir, "../dist")
   await runtime.start()
   const server = Bun.serve({
@@ -26,57 +46,9 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
         return new Response("Forbidden", { status: 403 })
       try {
         if (req.method === "POST" && url.pathname.startsWith("/api/")) {
-          check(
-            req.headers.get("x-pi") === "1" &&
-              req.headers.get("content-type") === "application/json",
-            "无效请求",
-          )
-          const b = (await req.json()) as Record<string, any>
-          const json = (data: unknown) =>
-            Response.json(data ?? { ok: true }, { headers: { "Cache-Control": "no-store" } })
-          const { id } = b
-          switch (url.pathname.slice(5)) {
-            case "state":
-              return json({
-                plugins: plugins.list(),
-                models: runtime.models(),
-                threads: chat.list(),
-              })
-            case "history":
-              return json(chat.history(id))
-            case "rename":
-              check(typeof b.title === "string", "缺少标题")
-              return json(chat.edit(id, b.title))
-            case "delete":
-              return json(chat.edit(id))
-            case "stop":
-              return json(chat.stop(id))
-            case "send":
-              server.timeout(req, 0)
-              return chat.send(id, b.model, b.text, b.retry === true, req.signal)
-            case "action":
-              return json(await runtime.action(id, b.name, b.payload, req.signal))
-            case "preview":
-              return json(await plugins.preview(b.url))
-            case "install":
-            case "update":
-              check(typeof b.digest === "string" && typeof b.url === "string", "请先确认清单")
-              return json(
-                await (url.pathname === "/api/install"
-                  ? plugins.install(b.url, b.digest)
-                  : plugins.update(id, b.url, b.digest)),
-              )
-            case "configure":
-              return json(await plugins.configure(id, b.values))
-            case "enable":
-              return json(await plugins.enable(id))
-            case "reload":
-              return json(await plugins.reload(id))
-            case "disable":
-              return json(await plugins.disable(id))
-            case "uninstall":
-              return json(await plugins.uninstall(id))
-          }
+          const route = url.pathname.slice(5)
+          if (route === "send") server.timeout(req, 0)
+          return await handleApi(runtime.client("$http", req.signal), route, req)
         }
         if (req.method === "GET") {
           const headers = {
@@ -112,7 +84,6 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
     runtime,
     async close() {
       const stopped = server.stop(true)
-      await chat.close()
       await stopped
       await runtime.close()
     },

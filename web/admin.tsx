@@ -23,7 +23,7 @@ import {
   Cloud,
 } from "lucide-react"
 import type { Manifest, PluginInfo } from "../src/sdk"
-import { api, type State } from "./api"
+import { client, type State } from "./api"
 
 function Dialog({
   title,
@@ -261,7 +261,7 @@ export function Admin({
                       title="重载"
                       aria-label="重载"
                       disabled={busy}
-                      onClick={() => run(() => api("reload", { id: m.id }), m.name + " 已重新加载")}
+                      onClick={() => run(() => client.plugins.reload(m.id), m.name + " 已重新加载")}
                     >
                       <RefreshCw />
                     </button>
@@ -294,7 +294,7 @@ export function Admin({
                   disabled={busy}
                   onClick={() =>
                     run(
-                      () => api(p.enabled ? "disable" : "enable", { id: m.id }),
+                      () => client.plugins[p.enabled ? "disable" : "enable"](m.id),
                       p.enabled ? "已停用 " + m.name : "已启用 " + m.name,
                     )
                   }
@@ -365,23 +365,26 @@ export function Admin({
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              if (dialog === "settings")
+              if (dialog === "settings" && id)
                 run(
                   async () => {
-                    await api("configure", { id, values: edits })
-                    if (models && !target?.enabled) await api("enable", { id })
+                    await client.settings.update(id, edits, target?.settingsRevision)
+                    if (models && !target?.enabled) await client.plugins.enable(id)
                   },
                   models ? "已保存并启用服务" : "设置已保存",
                 )
-              if (dialog === "delete") run(() => api("uninstall", { id }), "已卸载插件")
+              if (dialog === "delete" && id) run(() => client.plugins.uninstall(id), "已卸载插件")
               if (dialog === "install") {
                 if (!preview)
                   run(async () => {
-                    setPreview(await api("preview", { url }))
+                    setPreview(await client.plugins.preview(url))
                   }, "")
                 else
                   run(
-                    () => api(target ? "update" : "install", { id, url, digest: preview.digest }),
+                    () =>
+                      target
+                        ? client.plugins.update(target.manifest.id, url, preview.digest)
+                        : client.plugins.install(url, preview.digest),
                     target ? "插件已更新" : "安装成功，配置后可启用插件",
                   )
               }

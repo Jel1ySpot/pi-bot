@@ -918,7 +918,10 @@ dialog label {
 }
 dialog input,
 dialog select,
-dialog textarea {
+dialog textarea,
+.preferences input,
+.preferences select,
+.preferences textarea {
   color: inherit;
   font: inherit;
   margin-top: 6px;
@@ -933,13 +936,14 @@ dialog .primary {
   margin-top: 22px;
   width: 100%;
 }
-dialog input[type="checkbox"] {
+:is(dialog, .preferences) input[type="checkbox"] {
   display: inline-block;
   width: auto;
   float: right;
   accent-color: var(--blue);
 }
-dialog textarea {
+dialog textarea,
+.preferences textarea {
   min-height: 90px;
   resize: vertical;
 }
@@ -1193,4 +1197,59 @@ dialog form > .primary {
 }
 .options input {
   flex: none;
+}
+.preferences {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 660px);
+  align-items: start;
+  gap: 26px;
+  margin-top: 20px;
+}
+.preferences form {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 15px 20px;
+}
+.preferences form strong {
+  font-size: 15px;
+}
+.preferences textarea {
+  height: 92px;
+}
+.preferences .fields {
+  margin: 15px 0;
+  border-block: 1px solid var(--line);
+  padding: 16px 0;
+}
+.preferences .fields .fields {
+  border: 0;
+  padding: 0;
+}
+.preferences .groups {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.groups button {
+  justify-content: flex-start;
+  white-space: nowrap;
+}
+.groups svg {
+  width: 16px;
+  height: 16px;
+}
+@container (max-width:680px) {
+  .preferences {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .preferences .groups {
+    flex-direction: row;
+    overflow: auto;
+  }
+  .preferences form {
+    padding: 12px;
+  }
 }

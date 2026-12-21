@@ -59,6 +59,10 @@ export type PluginEvent =
 export type LifecycleInfo = Readonly<{ id: string; version: string; reason: LifecycleReason }>
 type PluginEvents = Record<PluginEvent, [LifecycleInfo, void]>
 export interface Events extends PluginEvents {
+  "settings.changed": [
+    Readonly<{ id: string; operation: "update" | "reset"; revision: string }>,
+    void,
+  ]
   "app.ready": [Readonly<{ running: readonly string[] }>, void]
   "app.stopping": [Readonly<{ running: readonly string[] }>, void]
   "bot.message": [Received, void]
@@ -143,9 +147,69 @@ export interface Scheduler {
   list(): ScheduledJob[]
   cancel(id: string): boolean
 }
+export type SettingsSnapshot = {
+  id: string
+  name: string
+  schema: Settings
+  values: Values
+  revision: string
+}
+export interface SettingsManager {
+  list(): SettingsSnapshot[]
+  get(id: string): SettingsSnapshot
+  update(id: string, changes: Values, revision?: string): Promise<void>
+  reset(id: string, revision?: string): Promise<void>
+}
+export type Thread = { id: string; title: string; updated: number }
+export type Turn = Message & {
+  id: string
+  model: string
+  status: "complete" | "pending" | "stopped" | "error"
+  created: number
+}
+export type ChatOptions = {
+  conversation?: string
+  model?: string
+  signal?: AbortSignal
+  started?: () => void
+  delta?: (text: string) => void
+}
+export type Reply = { conversation: string; turn: Turn }
+export interface ChatManager {
+  list(): Thread[]
+  history(id: string): Turn[]
+  rename(id: string, title: string): void
+  delete(id: string): void
+  stop(id: string): void
+  send(text: string, options?: ChatOptions): Promise<Reply>
+  retry(id: string, options?: ChatOptions): Promise<Reply>
+}
+type AsyncMethods<S> = {
+  [K in keyof S]: S[K] extends (...args: infer A) => infer R
+    ? (...args: A) => Promise<Awaited<R>>
+    : never
+}
+export type Snapshot = {
+  plugins: PluginInfo[]
+  models: string[]
+  threads: Thread[]
+  preferences: InferSettings<typeof import("./settings").appSchema>
+}
+/** The same asynchronous contract is available in-process and over a transport. */
+export interface Client {
+  state(): Promise<Snapshot>
+  models(): Promise<string[]>
+  readonly plugins: AsyncMethods<PluginManager>
+  readonly settings: AsyncMethods<SettingsManager>
+  readonly chat: AsyncMethods<ChatManager>
+  call<T = unknown>(plugin: string, action: string, payload?: unknown): Promise<T>
+}
 export interface Context {
+  readonly client: Client
+  readonly chat: ChatManager
+  call<T = unknown>(plugin: string, action: string, payload?: unknown): Promise<T>
   readonly scheduler: Scheduler
-  readonly settings: {
+  readonly settings: SettingsManager & {
     register<const S extends Settings>(
       schema: S,
       validate?: (values: SettingValues<S>) => void,
@@ -179,6 +243,7 @@ export type PluginInfo = {
   running: boolean
   error?: string
   revision?: string
+  settingsRevision: string
   values: Values
   configured: string[]
   extensions: Extension[]
@@ -201,6 +266,7 @@ export interface Plugin {
   mount?(root: HTMLElement, extension: Extension, api: BrowserAPI): void | (() => void)
 }
 export interface BrowserAPI {
+  readonly client: Client
   settings?: { get(key: string): SettingData; set(key: string, value: SettingData): void }
   asset(path: string): string
   call<T>(action: string, payload?: unknown): Promise<T>

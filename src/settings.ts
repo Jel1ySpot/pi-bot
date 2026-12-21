@@ -1,4 +1,19 @@
 import type { Settings, Field, SettingValues, SettingData, Values } from "./sdk"
+import { defineSettings } from "./sdk"
+export const appSchema = defineSettings({
+  defaultModel: {
+    label: "默认模型",
+    placeholder: "provider/modelname",
+    description: "未手动选定模型时使用，留空则使用首个可用模型。",
+  },
+  systemPrompt: {
+    type: "textarea",
+    label: "聊天系统提示词",
+    placeholder: "每次聊天请求前加入，不写入会话历史。",
+  },
+  historyLimit: { type: "number", label: "上下文消息数", min: 1, max: 200, default: 80 },
+  timeout: { type: "number", label: "生成超时（秒）", min: 1, max: 180, default: 180 },
+})
 export function object(v: unknown): v is Values {
   return !!v && typeof v === "object" && !Array.isArray(v)
 }

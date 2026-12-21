@@ -1,22 +1,12 @@
 import type { Runtime } from "./runtime"
-import type { Message } from "./sdk"
+import type { Message, ChatManager, ChatOptions, Thread, Turn, Context } from "./sdk"
 import { check } from "./packages"
 
-export type Thread = { id: string; title: string; updated: number }
-export type Turn = Message & {
-  id: string
-  model: string
-  status: "complete" | "pending" | "stopped" | "error"
-  created: number
-}
-export type Frame = { type: "delta"; text: string } | { type: "end"; turn: Turn }
 export class Chat {
   private active = new Map<string, AbortController>()
   private db
-  private events
   private controller = new AbortController()
   constructor(private app: Runtime) {
-    this.events = app.bus.scope("web", this.controller.signal)
     this.db = app.db
     this.db.exec(`PRAGMA foreign_keys=ON;
    CREATE TABLE IF NOT EXISTS threads(id TEXT PRIMARY KEY,title TEXT,updated INTEGER);
@@ -52,7 +42,52 @@ export class Chat {
     this.controller.abort()
     while (this.active.size) await Bun.sleep(10)
   }
-  send(id: string, model: string, text: string, retry: boolean, signal: AbortSignal) {
+  scope(origin: string, owner: AbortSignal): ChatManager {
+    const events = this.app.bus.scope(origin, owner)
+    const send = async (text: string, o: ChatOptions = {}, retry = false) => {
+      const conversation = o.conversation ?? crypto.randomUUID()
+      const available = this.app.models(),
+        fallback = this.app.preferencesView.defaultModel
+      const selected = o.model ?? (available.includes(fallback) ? fallback : (available[0] ?? ""))
+      const signal = o.signal ? AbortSignal.any([o.signal, owner]) : owner
+      const task = this.execute(
+        conversation,
+        selected,
+        text,
+        retry,
+        signal,
+        events.request,
+        o.delta,
+        o.started,
+      )
+      return { conversation, turn: await task }
+    }
+    return {
+      list: () => this.list(),
+      history: (id) => this.history(id),
+      rename: (id, title) => {
+        check(typeof title === "string", "缺少标题")
+        this.edit(id, title)
+      },
+      delete: (id) => this.edit(id),
+      stop: (id) => this.stop(id),
+      send: (text, o) => send(text, o),
+      retry: (id, o) => send("", { ...o, conversation: id }, true),
+    }
+  }
+  private execute(
+    id: string,
+    model: string,
+    text: string,
+    retry: boolean,
+    signal: AbortSignal,
+    request: Context["request"],
+    delta?: (text: string) => void,
+    started?: () => void,
+  ) {
+    signal.throwIfAborted()
+    this.controller.signal.throwIfAborted()
+    const prefs = this.app.preferencesView
     check(typeof id === "string" && /^[a-f0-9-]{36}$/.test(id), "会话 ID 无效")
     check(this.app.models().includes(model), "请选择可用模型")
     check(!this.active.has(id), "会话正在生成")
@@ -85,74 +120,57 @@ export class Chat {
       }
       this.db.run("UPDATE threads SET updated=? WHERE id=?", [created, id])
       const context = this.db
-        .query<Message, [string]>(
-          "SELECT role,content FROM turns WHERE thread=? AND status='complete' ORDER BY rowid DESC LIMIT 80",
+        .query<Message, [string, number]>(
+          "SELECT role,content FROM turns WHERE thread=? AND status='complete' ORDER BY rowid DESC LIMIT ?",
         )
-        .all(id)
+        .all(id, prefs.historyLimit)
         .reverse()
+      if (prefs.systemPrompt) context.unshift({ role: "system", content: prefs.systemPrompt })
       insert.run(turn.id, id, turn.role, "", model, turn.status, created)
       return context
     })()
     const stop = new AbortController()
     this.active.set(id, stop)
     const combined = AbortSignal.any([stop.signal, signal, this.controller.signal])
-    const encoder = new TextEncoder()
-    return new Response(
-      new ReadableStream<Uint8Array>({
-        cancel: () => stop.abort(),
-        start: async (controller) => {
-          const write = (f: Frame) => {
-            if (!signal.aborted && controller.desiredSize !== null)
-              controller.enqueue(encoder.encode(JSON.stringify(f) + "\n"))
-          }
-          try {
-            // Flush headers so the client can stop even before the provider's first token.
-            write({ type: "delta", text: "" })
-            const result = await this.events.request(
-              "chat.send",
-              {
-                conversation: id,
-                model,
-                messages,
-                delta: (chunk) => {
-                  if (combined.aborted || turn.status !== "pending") return
-                  check(turn.content.length + chunk.length <= 2_000_000, "输出过长")
-                  turn.content += chunk
-                  write({ type: "delta", text: chunk })
-                },
-              },
-              combined,
-            )
-            check(
-              typeof result === "string" && result.length && result.length <= 2_000_000,
-              "模型返回内容无效",
-            )
-            turn.content = result
-            turn.status = "complete"
-          } catch (err) {
-            turn.status = combined.aborted ? "stopped" : "error"
-            if (turn.status === "error")
-              turn.content +=
-                (turn.content ? "\n\n" : "") + (err instanceof Error ? err.message : "生成失败")
-          } finally {
-            this.active.delete(id)
-            this.db.run("UPDATE turns SET content=?, status=? WHERE id=?", [
-              turn.content,
-              turn.status,
-              turn.id,
-            ])
-            write({ type: "end", turn })
-            if (controller.desiredSize !== null) controller.close()
-          }
-        },
-      }),
-      {
-        headers: {
-          "Content-Type": "application/x-ndjson",
-          "Cache-Control": "no-store",
-          "X-Accel-Buffering": "no",
-        },
-      },
-    )
+    return (async () => {
+      try {
+        started?.()
+        const result = await request(
+          "chat.send",
+          {
+            conversation: id,
+            model,
+            messages,
+            delta: (chunk) => {
+              if (combined.aborted || turn.status !== "pending") return
+              check(turn.content.length + chunk.length <= 2_000_000, "输出过长")
+              turn.content += chunk
+              delta?.(chunk)
+            },
+          },
+          AbortSignal.any([combined, AbortSignal.timeout(prefs.timeout * 1000)]),
+        )
+        check(
+          typeof result === "string" && result.length && result.length <= 2_000_000,
+          "模型返回内容无效",
+        )
+        turn.content = result
+        turn.status = "complete"
+      } catch (err) {
+        turn.status = combined.aborted ? "stopped" : "error"
+        if (turn.status === "error")
+          turn.content +=
+            (turn.content ? "\n\n" : "") + (err instanceof Error ? err.message : "生成失败")
+      } finally {
+        this.active.delete(id)
+        this.db.run("UPDATE threads SET updated=MAX(updated+1,?) WHERE id=?", [Date.now(), id])
+        this.db.run("UPDATE turns SET content=?, status=? WHERE id=?", [
+          turn.content,
+          turn.status,
+          turn.id,
+        ])
+      }
+      return turn
+    })()
   }
 }

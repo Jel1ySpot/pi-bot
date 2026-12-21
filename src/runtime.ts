@@ -1,10 +1,13 @@
-import type { Settings, Values } from "./sdk"
+import { localClient } from "./client"
+import type { Settings, Values, SettingsManager } from "./sdk"
+import { appSchema } from "./settings"
 import { validateSettings, parseSettings, publicValues, configure } from "./settings"
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
 import { createMemory } from "./memory"
 import { PluginScheduler } from "./scheduler"
+import { Chat } from "./chat"
 import { Packages, identifier, check, sha } from "./packages"
 import { Database } from "bun:sqlite"
 import { join, resolve } from "node:path"
@@ -45,6 +48,7 @@ class Scope {
 }
 export type Builtin = { manifest: Manifest; plugin: Plugin; enabled: boolean }
 export class Runtime {
+  readonly chat: Chat
   readonly bus = new Bus()
   readonly db: Database
   readonly packages: Packages
@@ -56,6 +60,11 @@ export class Runtime {
   readonly root: string
   private closing = false
   private started = false
+  private preferences: Values = {}
+  private appRevision = "initial"
+  get preferencesView() {
+    return parseSettings(appSchema, this.preferences)
+  }
   private lifecycle = this.bus.scope("$runtime", new AbortController().signal)
   private async notify(event: PluginEvent, def: Definition, reason: LifecycleReason) {
     const { id, version } = def.manifest
@@ -87,6 +96,15 @@ export class Runtime {
    CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY, definition TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS scheduled(owner TEXT,id TEXT,name TEXT,at INTEGER,payload TEXT,PRIMARY KEY(owner,id));
    CREATE TABLE IF NOT EXISTS kv(owner TEXT,key TEXT,value TEXT,PRIMARY KEY(owner,key));`)
+    this.chat = new Chat(this)
+    const prefs = this.db
+      .query<{ value: string }, []>("SELECT value FROM kv WHERE owner='$app' AND key='settings'")
+      .get()
+    if (prefs) {
+      const saved = JSON.parse(prefs.value)
+      this.preferences = saved.values
+      this.appRevision = saved.revision
+    }
     for (const row of this.db
       .query<{ definition: string }, []>("SELECT definition FROM plugins")
       .all()) {
@@ -128,6 +146,7 @@ export class Runtime {
     this.closing = true
     while (this.busy.size) await Bun.sleep(10)
     await this.appEvent("app.stopping")
+    await this.chat.close()
     for (const id of [...this.live.keys()].reverse()) await this.stop(id, "shutdown")
     this.db.close()
   }
@@ -135,6 +154,20 @@ export class Runtime {
     [...this.live.values()]
       .filter((s) => s.ready)
       .flatMap((s) => [...s.providers].flatMap(([p, ms]) => ms.map((m) => p + "/" + m)))
+  client(origin: string, signal: AbortSignal) {
+    return localClient(
+      {
+        plugins: this.plugins,
+        settings: this.settings,
+        models: this.models,
+        chat: this.chat.scope(origin, signal),
+        preferences: () => this.preferencesView,
+        call: <T>(plugin: string, name: string, payload?: unknown) =>
+          this.action(plugin, name, payload, signal) as Promise<T>,
+      },
+      signal,
+    )
+  }
   private context(def: Definition, scope: Scope): Context {
     const id = def.manifest.id,
       signal = scope.stop.signal
@@ -151,11 +184,16 @@ export class Runtime {
         typeof v === "string" ? v : JSON.stringify(v),
       ]),
     )
+    const client = this.client(id, signal)
     return {
       ...events,
+      client,
+      chat: this.chat.scope(id, signal),
+      call: client.call,
       scheduler: scope.scheduler,
       values,
       settings: {
+        ...this.settings,
         register(schema, validate) {
           signal.throwIfAborted()
           check(!scope.ready, "请在 setup 中注册设置")
@@ -356,10 +394,90 @@ export class Runtime {
         ),
       )
       await this.replace(
-        { manifest, digest, source, enabled: old?.enabled ?? false, config },
+        {
+          manifest,
+          digest,
+          source,
+          enabled: old?.enabled ?? false,
+          config,
+          salt: crypto.randomUUID(),
+        },
         old ? "update" : "install",
       )
     })
+  }
+  private async changeSettings(id: string, values: Values | null, expected?: string) {
+    await this.lock(id, async () => {
+      const current = this.settings.get(id)
+      check(
+        expected === undefined || expected === current.revision,
+        "配置已更改，请重新打开后再保存",
+      )
+      const revision = crypto.randomUUID()
+      if (id === "$app") {
+        const updated =
+          values === null ? {} : configure(appSchema, this.preferences, values, this.appRevision)
+        const parsed = parseSettings(appSchema, updated)
+        check(
+          Number.isInteger(parsed.historyLimit) && Number.isInteger(parsed.timeout),
+          "历史条数和超时必须是整数",
+        )
+        check(
+          !parsed.defaultModel || /^[a-z][a-z0-9_-]*\/\S+$/.test(parsed.defaultModel),
+          "默认模型应为 provider/modelname",
+        )
+        this.db.run("INSERT OR REPLACE INTO kv VALUES('$app','settings',?)", [
+          JSON.stringify({ revision, values: updated }),
+        ])
+        this.preferences = updated
+        this.appRevision = revision
+      } else {
+        const d = this.find(id)
+        const config =
+          values === null ? {} : configure(current.schema, d.config, values, d.salt ?? id)
+        await this.replace({ ...d, config, salt: revision }, "configure")
+      }
+      try {
+        await this.lifecycle.emit(
+          "settings.changed",
+          Object.freeze({
+            id,
+            operation: values === null ? ("reset" as const) : ("update" as const),
+            revision,
+          }),
+          AbortSignal.timeout(5000),
+        )
+      } catch {
+        console.warn("Settings listener failed", id)
+      }
+    })
+  }
+  settings: SettingsManager = {
+    list: () => ["$app", ...this.definitions.keys()].map((id) => this.settings.get(id)),
+    get: (id) => {
+      if (id === "$app")
+        return structuredClone({
+          id,
+          name: "应用设置",
+          schema: appSchema,
+          values: this.preferencesView,
+          revision: this.appRevision,
+        })
+      const d = this.find(id),
+        schema = { ...d.manifest.settings, ...d.dynamic }
+      return structuredClone({
+        id,
+        name: d.manifest.name,
+        schema,
+        values: publicValues(schema, d.config, d.salt ?? id),
+        revision: d.salt ?? id,
+      })
+    },
+    update: async (id, changes, revision) => {
+      check(changes != null, "缺少设置")
+      await this.changeSettings(id, changes, revision)
+    },
+    reset: (id, revision) => this.changeSettings(id, null, revision),
   }
   plugins: PluginManager = {
     list: () =>
@@ -380,6 +498,7 @@ export class Runtime {
               running: s?.ready ?? false,
               error: this.errors.get(id),
               revision: s?.revision,
+              settingsRevision: salt ?? id,
               values,
               configured: Object.keys(config).filter((k) => !!config[k]),
               extensions: s?.ready ? s.extensions : [],
@@ -406,13 +525,7 @@ export class Runtime {
         check(d.enabled, "请先启用插件")
         return this.replace(d, "reload")
       }),
-    configure: (id, values) =>
-      this.lock(id, () => {
-        const d = this.find(id)
-        const fields = { ...d.manifest.settings, ...d.dynamic }
-        const config = configure(fields, d.config, values, d.salt ?? id)
-        return this.replace({ ...d, config, salt: crypto.randomUUID() }, "configure")
-      }),
+    configure: (id, values) => this.settings.update(id, values),
     uninstall: (id) =>
       this.lock(id, async () => {
         const def = this.find(id)

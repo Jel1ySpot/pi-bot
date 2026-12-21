@@ -2,7 +2,7 @@ import { useId, useState, useEffect } from "react"
 import { ChevronDown, Plus, Trash2, RefreshCw, ArrowUp, ArrowDown, X } from "lucide-react"
 import type { Settings, Field, SettingData, Values } from "../src/sdk"
 import { visible, initial, object } from "../src/settings"
-import { api } from "./api"
+import { client } from "./api"
 
 type EditorProps = {
   plugin: string
@@ -57,7 +57,8 @@ function Input({
   useEffect(() => {
     let closed = false
     if (f.suggestions)
-      api<string[]>("action", { id: plugin, name: f.suggestions, payload: source })
+      client
+        .call<string[]>(plugin, f.suggestions!, source)
         .then((items) => {
           if (!closed) list(items)
         })
@@ -231,11 +232,8 @@ function Choices({
     list([])
     show("正在获取…")
     const timer = setTimeout(() => {
-      api<{ ids: string[]; live: boolean }>("action", {
-        id: plugin,
-        name: config.action,
-        payload: JSON.parse(payload),
-      })
+      client
+        .call<{ ids: string[]; live: boolean }>(plugin, config.action, JSON.parse(payload))
         .then((data) => {
           if (closed) return
           list(data.ids)
