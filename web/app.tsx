@@ -372,7 +372,7 @@ function App() {
                     </button>
                   ))}
                   <button onClick={() => navigate("models")}>
-                    <SettingsLink />
+                    <Boxes />
                     管理模型
                   </button>
                 </div>
@@ -583,8 +583,5 @@ function App() {
       </main>
     </div>
   )
-}
-function SettingsLink() {
-  return <Boxes />
 }
 createRoot(document.getElementById("root")!).render(<App />)

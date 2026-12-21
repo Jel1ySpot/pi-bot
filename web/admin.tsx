@@ -13,6 +13,10 @@ import {
   MessageSquare,
   Radio,
   ShieldAlert,
+  Search,
+  ChevronRight,
+  Package,
+  Cloud,
 } from "lucide-react"
 import type { Manifest, PluginInfo } from "../src/sdk"
 import { api, type State } from "./api"
@@ -98,7 +102,21 @@ export function Admin({
     }
   }
   const id = target?.manifest.id
-  const active = state.plugins.filter((p) => p.running).length
+  const [query, setQuery] = useState("")
+  const [filter, setFilter] = useState("全部")
+  const [source, setSource] = useState("")
+  const [expanded, expand] = useState("")
+  const label = (p: PluginInfo) => (p.error ? "异常" : p.running ? "运行中" : "已停用")
+  const available = state.plugins.filter((p) =>
+    models
+      ? p.providers.length || ["openai", "local"].includes(p.manifest.id)
+      : (!source || (p.source ? "github" : "builtin") === source) &&
+        [p.manifest.id, p.manifest.name, p.manifest.description, ...p.providers, ...p.bots]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+  )
+  const list = available.filter((p) => filter === "全部" || label(p) === filter)
   const status = (
     <>
       {error && <p role="alert">{error}</p>}
@@ -109,14 +127,10 @@ export function Admin({
   return (
     <section className="admin">
       <div className="line">
-        <div>
-          <h1>{models ? "模型" : "插件"}</h1>
-          <p>
-            {models
-              ? "选择聊天使用的模型，或配置兼容服务。"
-              : active + " 个运行中 · 共 " + state.plugins.length + " 个插件"}
-          </p>
-        </div>
+        <h1>
+          {models ? "模型管理" : "插件管理"}
+          <small>{models ? state.models.length : state.plugins.length}</small>
+        </h1>
         <button
           className="primary"
           disabled={busy}
@@ -145,35 +159,134 @@ export function Admin({
           <h3>提供方插件</h3>
         </>
       )}
-      {state.plugins
-        .filter((p) => !models || p.providers.length || ["openai", "local"].includes(p.manifest.id))
-        .map((p) => {
-          const m = p.manifest,
-            Icon =
-              m.id === "chat"
-                ? MessageSquare
-                : m.id === "local"
-                  ? Radio
-                  : p.providers.length || m.id === "openai"
-                    ? Boxes
-                    : Plug
+      {!models && (
+        <div className="filters">
+          <div className="segments">
+            {["全部", "运行中", "已停用", "异常"].map((name) => {
+              const count = available.filter((p) => name === "全部" || label(p) === name).length
+              if (name === "异常" && !count && filter !== name) return null
+              return (
+                <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>
+                  {name}
+                  <small>{count}</small>
+                </button>
+              )
+            })}
+          </div>
+          <label className="search">
+            <Search />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索名称、ID 或描述"
+            />
+          </label>
+          <select aria-label="插件来源" value={source} onChange={(e) => setSource(e.target.value)}>
+            <option value="">全部来源</option>
+            <option value="builtin">内置</option>
+            <option value="github">GitHub</option>
+          </select>
+        </div>
+      )}
+      <div className="registry">
+        <div className="registryHead">
+          <span>插件</span>
+          <span className="identifier">标识符</span>
+          <span className="origin">来源</span>
+          <span>状态</span>
+          <span>操作</span>
+          <span>启用</span>
+        </div>
+        {list.map((p) => {
+          const m = p.manifest
+          const Icon =
+            m.id === "chat"
+              ? MessageSquare
+              : m.id === "local"
+                ? Radio
+                : p.providers.length || m.id === "openai"
+                  ? Boxes
+                  : Plug
+          const details = expanded === m.id
+          const modelNames = state.models.filter((model) =>
+            p.providers.includes(model.split("/")[0]!),
+          )
           return (
             <article className="card" key={m.id}>
-              <div className="line">
-                <div className="badge">
-                  <Icon />
-                </div>
-                <div className="grow">
-                  <strong>{m.name}</strong>{" "}
-                  <small>
-                    v{m.version} · {p.source ? "外部" : "内置"}
-                  </small>
-                  <p>{m.description}</p>
+              <div className="registryRow">
+                <button
+                  className="identity"
+                  onClick={() => expand(details ? "" : m.id)}
+                  aria-expanded={details}
+                  title="查看插件详情"
+                >
+                  <ChevronRight />
+                  <span className="badge" data-kind={m.id}>
+                    <Icon />
+                  </span>
+                  <span className="grow">
+                    <strong>{m.name}</strong>
+                    <small>v{m.version}</small>
+                    <span className="summary">{m.description}</span>
+                  </span>
+                </button>
+                <code className="identifier" title={m.id}>
+                  {m.id}
+                </code>
+                <span className="origin">
+                  {p.source ? <Cloud /> : <Package />}
+                  {p.source ? "GitHub" : "内置"}
+                </span>
+                <span className={"health " + (p.error ? "failed" : p.running ? "running" : "")}>
+                  {label(p)}
+                </span>
+                <div className="tools">
+                  {m.settings && (
+                    <button
+                      disabled={busy}
+                      title="设置"
+                      aria-label="设置"
+                      onClick={() => open("settings", p)}
+                    >
+                      <Settings2 />
+                    </button>
+                  )}
+                  {p.enabled && (
+                    <button
+                      title="重载"
+                      aria-label="重载"
+                      disabled={busy}
+                      onClick={() => run(() => api("reload", { id: m.id }), m.name + " 已重新加载")}
+                    >
+                      <RefreshCw />
+                    </button>
+                  )}
+                  {p.source && (
+                    <>
+                      <button
+                        title="更新"
+                        aria-label="更新"
+                        disabled={busy}
+                        onClick={() => open("install", p)}
+                      >
+                        <ArrowUpCircle />
+                      </button>
+                      <button
+                        title="卸载"
+                        aria-label="卸载"
+                        disabled={busy}
+                        onClick={() => open("delete", p)}
+                      >
+                        <Trash2 />
+                      </button>
+                    </>
+                  )}
                 </div>
                 <button
                   role="switch"
                   aria-label={m.name}
-                  aria-checked={p.running}
+                  aria-checked={p.enabled}
                   disabled={busy}
                   onClick={() =>
                     run(
@@ -186,45 +299,58 @@ export function Admin({
                 </button>
               </div>
               {p.error && <p role="alert">{p.error}</p>}
-              <div className="tools">
-                <small>
-                  {[
-                    m.id,
-                    ...p.bots.map((b) => "Bot · " + b),
-                    ...p.providers.map((name) => "Provider · " + name),
-                  ].join(" / ")}
-                </small>
-                {m.settings && (
-                  <button onClick={() => open("settings", p)}>
-                    <Settings2 />
-                    设置
-                  </button>
-                )}
-                {p.enabled && (
-                  <button
-                    disabled={busy}
-                    onClick={() => run(() => api("reload", { id: m.id }), m.name + " 已重新加载")}
-                  >
-                    <RefreshCw />
-                    重载
-                  </button>
-                )}
-                {p.source && (
-                  <>
-                    <button onClick={() => open("install", p)}>
-                      <ArrowUpCircle />
-                      更新
-                    </button>
-                    <button onClick={() => open("delete", p)}>
-                      <Trash2 />
-                      卸载
-                    </button>
-                  </>
-                )}
-              </div>
+              {details && (
+                <dl>
+                  <dt>插件 ID</dt>
+                  <dd>
+                    {m.id} · API v{m.api} · {p.source ?? "内置"}
+                  </dd>
+                  <dt>说明</dt>
+                  <dd>{m.description}</dd>
+                  {!!modelNames.length && (
+                    <>
+                      <dt>模型</dt>
+                      <dd>{modelNames.join("、")}</dd>
+                    </>
+                  )}
+                  {!!p.bots.length && (
+                    <>
+                      <dt>机器人</dt>
+                      <dd>{p.bots.join("、")}</dd>
+                    </>
+                  )}
+                  {!!p.extensions.length && (
+                    <>
+                      <dt>扩展</dt>
+                      <dd>{p.extensions.map((e) => e.title + " (" + e.slot + ")").join("、")}</dd>
+                    </>
+                  )}
+                  {m.files["plugin.js"] && (
+                    <>
+                      <dt>SHA-256</dt>
+                      <dd>{m.files["plugin.js"]}</dd>
+                    </>
+                  )}
+                </dl>
+              )}
             </article>
           )
         })}
+        {!list.length && (
+          <div className="empty">
+            没有匹配的插件
+            <button
+              onClick={() => {
+                setQuery("")
+                setSource("")
+                setFilter("全部")
+              }}
+            >
+              重置筛选
+            </button>
+          </div>
+        )}
+      </div>
       {dialog && (
         <Dialog
           close={() => {
@@ -266,10 +392,18 @@ export function Admin({
                     required={f.required && !target?.configured.includes(key)}
                     type={f.secret ? "password" : "text"}
                     placeholder={
-                      f.secret && target?.configured.includes(key) ? "已设置，留空不变" : ""
+                      f.secret && target?.configured.includes(key)
+                        ? edits[key] === ""
+                          ? "保存时清除密钥"
+                          : "已设置，留空不变"
+                        : ""
                     }
                     value={edits[key] ?? target?.values[key] ?? ""}
-                    onChange={(e) => setEdits({ ...edits, [key]: e.target.value })}
+                    onChange={(e) => {
+                      const next = { ...edits, [key]: e.target.value }
+                      if (f.secret && !next[key]) delete next[key]
+                      setEdits(next)
+                    }}
                   />
                   {f.secret && target?.configured.includes(key) && (
                     <button type="button" onClick={() => setEdits({ ...edits, [key]: "" })}>
