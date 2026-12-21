@@ -10,6 +10,7 @@ import {
 } from "fumadocs-ui/layouts/docs/page"
 import type { TOCItemType } from "fumadocs-core/toc"
 import type { ReactNode } from "react"
+import {siteLink} from "./links"
 type Props = {
   tree: SerializedPageTree
   pathname: string
@@ -31,10 +32,10 @@ export function Shell({ tree, pathname, params, title, description, toc, childre
     >
       <DocsLayout
         tree={data.tree}
-        nav={{ title: "Pi Bot · 开发文档", url: "/docs" }}
+        nav={{ title: "Pi Bot · 开发文档", url: siteLink("/docs") }}
         links={[
-          { text: "插件 API", url: "/docs/context" },
-          { text: "LLMs", url: "/llms.txt", external: true },
+          { text: "插件 API", url: siteLink("/docs/context") },
+          { text: "LLMs", url: siteLink("/llms.txt"), external: true },
         ]}
       >
         <DocsPage toc={toc}>

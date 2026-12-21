@@ -1,3 +1,4 @@
 ---
-return Astro.redirect("/docs")
+import {siteLink} from "../links"
+return Astro.redirect(siteLink("/docs/"))
 ---

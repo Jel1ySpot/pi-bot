@@ -55,4 +55,5 @@ bun run start --data_path "$HOME/.local/share/pi-bot" --port 3210
 - 修改页面后重建 WebUI。测试用临时数据目录、本地模拟服务和动态端口，覆盖热卸载清理、失败回滚、跨插件调用、密钥脱敏和取消。类型推导测试由 `bun run check` 覆盖。
 - `bun scripts/pack.ts examples/notes dist-plugins/notes` 打包插件。示例与公开 SDK 保持一致。
 - 文档用 Astro + Fumadocs。编辑 MDX 后在 `docs/` 执行 `bun run build` 和 `bun serve.ts`。检查 `/docs`、单页 Markdown、`/llms.txt` 和 `/llms-full.txt`。
+- `.github/workflows/pages.yml` 将 main 上的文档部署到 GitHub Pages。通过 `DOCS_BASE=/pi-bot` 验证子路径下的页面、静态资源、导航和 Markdown 链接。发布包和本地服务使用默认根路径。
 - 分阶段提交。发布时执行 `bun run release`，在 `release/` 用 `sha256sum -c *.sha256` 校验，解压到干净目录验证启动。包包含构建机平台的原生依赖，跨平台需重新构建。
