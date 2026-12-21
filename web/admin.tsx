@@ -1,4 +1,5 @@
 import { Fields } from "./fields"
+import { Development } from "./development"
 import type { Values } from "../src/sdk"
 import { Mount } from "./extensions"
 import { extensionList } from "./api"
@@ -21,6 +22,8 @@ import {
   ChevronRight,
   Package,
   Cloud,
+  KeyRound,
+  CodeXml,
 } from "lucide-react"
 import type { Manifest, PluginInfo } from "../src/sdk"
 import { client, type State } from "./api"
@@ -69,7 +72,7 @@ export function Admin({
   model: string
   choose: (id: string) => void
 }) {
-  const [dialog, setDialog] = useState<"install" | "settings" | "delete">()
+  const [dialog, setDialog] = useState<"install" | "settings" | "delete" | "development">()
   const [target, setTarget] = useState<PluginInfo>()
   const [url, setUrl] = useState("")
   const [preview, setPreview] = useState<{ manifest: Manifest; digest: string }>()
@@ -110,11 +113,18 @@ export function Admin({
   const [filter, setFilter] = useState("全部")
   const [source, setSource] = useState("")
   const [expanded, expand] = useState("")
-  const label = (p: PluginInfo) => (p.error ? "异常" : p.running ? "运行中" : "已停用")
+  const label = (p: PluginInfo) =>
+    p.error
+      ? "异常"
+      : p.development && !p.development.updatedAt
+        ? "待同步"
+        : p.running
+          ? "运行中"
+          : "已停用"
   const available = state.plugins.filter((p) =>
     models
       ? p.providers.length || p.manifest.modelProvider
-      : (!source || (p.source ? "github" : "builtin") === source) &&
+      : (!source || (p.development ? "dev" : p.source ? "github" : "builtin") === source) &&
         [p.manifest.id, p.manifest.name, p.manifest.description, ...p.providers, ...p.bots]
           .join(" ")
           .toLowerCase()
@@ -169,9 +179,9 @@ export function Admin({
       {!models && (
         <div className="filters">
           <div className="segments">
-            {["全部", "运行中", "已停用", "异常"].map((name) => {
+            {["全部", "运行中", "已停用", "待同步", "异常"].map((name) => {
               const count = available.filter((p) => name === "全部" || label(p) === name).length
-              if (name === "异常" && !count && filter !== name) return null
+              if ((name === "异常" || name === "待同步") && !count && filter !== name) return null
               return (
                 <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>
                   {name}
@@ -193,6 +203,7 @@ export function Admin({
             <option value="">全部来源</option>
             <option value="builtin">内置</option>
             <option value="github">GitHub</option>
+            <option value="dev">开发</option>
           </select>
         </div>
       )}
@@ -242,8 +253,8 @@ export function Admin({
                   {m.id}
                 </code>
                 <span className="origin">
-                  {p.source ? <Cloud /> : <Package />}
-                  {p.source ? "GitHub" : "内置"}
+                  {p.development ? <CodeXml /> : p.source ? <Cloud /> : <Package />}
+                  {p.development ? "开发" : p.source ? "GitHub" : "内置"}
                 </span>
                 <span className={"health " + (p.error ? "failed" : p.running ? "running" : "")}>
                   {label(p)}
@@ -269,16 +280,27 @@ export function Admin({
                       <RefreshCw />
                     </button>
                   )}
-                  {p.source && (
+                  {(p.source || p.development) && (
                     <>
-                      <button
-                        title="更新"
-                        aria-label="更新"
-                        disabled={busy}
-                        onClick={() => open("install", p)}
-                      >
-                        <ArrowUpCircle />
-                      </button>
+                      {p.development ? (
+                        <button
+                          title="开发令牌"
+                          aria-label="开发令牌"
+                          disabled={busy}
+                          onClick={() => open("development", p)}
+                        >
+                          <KeyRound />
+                        </button>
+                      ) : (
+                        <button
+                          title="更新"
+                          aria-label="更新"
+                          disabled={busy}
+                          onClick={() => open("install", p)}
+                        >
+                          <ArrowUpCircle />
+                        </button>
+                      )}
                       <button
                         title="卸载"
                         aria-label="卸载"
@@ -294,7 +316,7 @@ export function Admin({
                   role="switch"
                   aria-label={m.name}
                   aria-checked={p.enabled}
-                  disabled={busy}
+                  disabled={busy || !!(p.development && !p.development.updatedAt)}
                   onClick={() =>
                     run(
                       () => client.plugins[p.enabled ? "disable" : "enable"](m.id),
@@ -310,8 +332,19 @@ export function Admin({
                 <dl>
                   <dt>插件 ID</dt>
                   <dd>
-                    {m.id} · API v{m.api} · {p.source ?? "内置"}
+                    {m.id} · API v{m.api} · {p.development ? "开发" : (p.source ?? "内置")}
                   </dd>
+                  {p.development && (
+                    <>
+                      <dt>开发同步</dt>
+                      <dd>
+                        {p.development.authorized ? "令牌有效" : "令牌已撤销"} ·{" "}
+                        {p.development.updatedAt
+                          ? "上次同步 " + new Date(p.development.updatedAt).toLocaleString()
+                          : "等待首次同步"}
+                      </dd>
+                    </>
+                  )}
                   <dt>说明</dt>
                   <dd>{m.description}</dd>
                   {!!modelNames.length && (
@@ -363,109 +396,148 @@ export function Admin({
           close={() => {
             if (!busy) open(undefined)
           }}
-          title={dialog === "install" ? (target ? "更新插件" : "安装插件") : target!.manifest.name}
+          title={
+            dialog === "development"
+              ? target
+                ? "开发令牌 · " + target.manifest.name
+                : "安装插件"
+              : dialog === "install"
+                ? target
+                  ? "更新插件"
+                  : "安装插件"
+                : target!.manifest.name
+          }
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (dialog === "settings" && id)
-                run(
-                  async () => {
-                    await client.settings.update(id, edits, target?.settingsRevision)
-                    if (models && !target?.enabled) await client.plugins.enable(id)
-                  },
-                  models ? "已保存并启用服务" : "设置已保存",
-                )
-              if (dialog === "delete" && id) run(() => client.plugins.uninstall(id), "已卸载插件")
-              if (dialog === "install") {
-                if (!preview)
-                  run(async () => {
-                    setPreview(await client.plugins.preview(url))
-                  }, "")
-                else
+          {!target && (
+            <div className="segments installModes">
+              <button
+                type="button"
+                aria-pressed={dialog === "install"}
+                disabled={busy}
+                onClick={() => open("install")}
+              >
+                <Cloud />
+                GitHub 安装
+              </button>
+              <button
+                type="button"
+                aria-pressed={dialog === "development"}
+                disabled={busy}
+                onClick={() => open("development")}
+              >
+                <CodeXml />
+                开发调试
+              </button>
+            </div>
+          )}
+          {dialog === "development" ? (
+            <>
+              <Development target={target} busy={busy} run={run} close={() => open(undefined)} />
+              {status}
+            </>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (dialog === "settings" && id)
                   run(
-                    () =>
-                      target
-                        ? client.plugins.update(target.manifest.id, url, preview.digest)
-                        : client.plugins.install(url, preview.digest),
-                    target ? "插件已更新" : "安装成功，配置后可启用插件",
+                    async () => {
+                      await client.settings.update(id, edits, target?.settingsRevision)
+                      if (models && !target?.enabled) await client.plugins.enable(id)
+                    },
+                    models ? "已保存并启用服务" : "设置已保存",
                   )
-              }
-            }}
-          >
-            {dialog === "settings" && target && (
-              <Fields
-                plugin={target.manifest.id}
-                schema={target.manifest.settings ?? {}}
-                values={edits}
-                change={setEdits}
-              />
-            )}
-            {dialog === "settings" &&
-              target &&
-              extensionList([target])
-                .filter((e) => e.slot === "settings")
-                .map((ext) => (
-                  <Mount
-                    key={ext.key}
-                    ext={ext}
-                    settings={{
-                      get: (key) => edits[key] ?? target.values[key] ?? "",
-                      set: (key, value) => setEdits((old) => ({ ...old, [key]: value })),
-                    }}
-                  />
-                ))}
-            {dialog === "delete" && <p>将停止插件并删除安装包及配置。插件存储的数据会保留。</p>}
-            {dialog === "install" && (
-              <>
-                <label>
-                  GitHub Raw 清单地址
-                  <input
-                    type="url"
-                    placeholder="https://raw.githubusercontent.com/…/manifest.json"
-                    value={url}
-                    onChange={(e) => {
-                      setPreview(undefined)
-                      setUrl(e.target.value)
-                    }}
-                    required
-                  />
-                </label>
-                {preview && (
-                  <div className="preview">
-                    <strong>
-                      {preview.manifest.name} · {preview.manifest.version}
-                    </strong>
-                    <p>
-                      {preview.manifest.id} · {preview.manifest.description}
-                    </p>
-                    <small>SHA-256 · {preview.digest}</small>
-                  </div>
-                )}
-                <p className="warning">
-                  <ShieldAlert />
-                  插件拥有服务器进程和网页的完整权限，可读取密钥及管理其他插件。仅安装、启用或更新已审查的代码。
-                </p>
-              </>
-            )}
-            {status}
-            <button disabled={busy} className="primary">
-              {busy
-                ? "处理中…"
-                : dialog === "delete"
-                  ? "确认卸载"
-                  : dialog === "settings"
-                    ? models
-                      ? "保存并启用"
-                      : "保存设置"
-                    : preview
-                      ? target
-                        ? "确认更新"
-                        : "确认安装"
-                      : "预览清单"}
-              <Download />
-            </button>
-          </form>
+                if (dialog === "delete" && id) run(() => client.plugins.uninstall(id), "已卸载插件")
+                if (dialog === "install") {
+                  if (!preview)
+                    run(async () => {
+                      setPreview(await client.plugins.preview(url))
+                    }, "")
+                  else
+                    run(
+                      () =>
+                        target
+                          ? client.plugins.update(target.manifest.id, url, preview.digest)
+                          : client.plugins.install(url, preview.digest),
+                      target ? "插件已更新" : "安装成功，配置后可启用插件",
+                    )
+                }
+              }}
+            >
+              {dialog === "settings" && target && (
+                <Fields
+                  plugin={target.manifest.id}
+                  schema={target.manifest.settings ?? {}}
+                  values={edits}
+                  change={setEdits}
+                />
+              )}
+              {dialog === "settings" &&
+                target &&
+                extensionList([target])
+                  .filter((e) => e.slot === "settings")
+                  .map((ext) => (
+                    <Mount
+                      key={ext.key}
+                      ext={ext}
+                      settings={{
+                        get: (key) => edits[key] ?? target.values[key] ?? "",
+                        set: (key, value) => setEdits((old) => ({ ...old, [key]: value })),
+                      }}
+                    />
+                  ))}
+              {dialog === "delete" && <p>将停止插件并删除安装包及配置。插件存储的数据会保留。</p>}
+              {dialog === "install" && (
+                <>
+                  <label>
+                    GitHub Raw 清单地址
+                    <input
+                      type="url"
+                      placeholder="https://raw.githubusercontent.com/…/manifest.json"
+                      value={url}
+                      onChange={(e) => {
+                        setPreview(undefined)
+                        setUrl(e.target.value)
+                      }}
+                      required
+                    />
+                  </label>
+                  {preview && (
+                    <div className="preview">
+                      <strong>
+                        {preview.manifest.name} · {preview.manifest.version}
+                      </strong>
+                      <p>
+                        {preview.manifest.id} · {preview.manifest.description}
+                      </p>
+                      <small>SHA-256 · {preview.digest}</small>
+                    </div>
+                  )}
+                  <p className="warning">
+                    <ShieldAlert />
+                    插件拥有服务器进程和网页的完整权限，可读取密钥及管理其他插件。仅安装、启用或更新已审查的代码。
+                  </p>
+                </>
+              )}
+              {status}
+              <button disabled={busy} className="primary">
+                {busy
+                  ? "处理中…"
+                  : dialog === "delete"
+                    ? "确认卸载"
+                    : dialog === "settings"
+                      ? models
+                        ? "保存并启用"
+                        : "保存设置"
+                      : preview
+                        ? target
+                          ? "确认更新"
+                          : "确认安装"
+                        : "预览清单"}
+                <Download />
+              </button>
+            </form>
+          )}
         </Dialog>
       )}
     </section>

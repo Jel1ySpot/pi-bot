@@ -912,6 +912,47 @@ dialog {
 dialog::backdrop {
   background: #0c172555;
 }
+.installModes {
+  margin: 16px 0 0;
+  display: flex;
+  width: 100%;
+}
+.installModes button {
+  flex: 1;
+  justify-content: center;
+}
+.devHint,
+.devSetup p,
+.devSetup small {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+  display: block;
+  margin: 12px 0 0;
+}
+.devCopy {
+  margin: 14px 0;
+  font-size: 13px;
+}
+.devCopy button {
+  padding: 4px 7px;
+  font-size: 12px;
+}
+.devCopy code {
+  display: block;
+  background: var(--soft);
+  padding: 10px 12px;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.6;
+  border-radius: 8px;
+}
+.devSetup .revoke {
+  margin: 10px auto;
+  color: #d34f4f;
+}
 dialog label {
   display: block;
   margin-top: 16px;
