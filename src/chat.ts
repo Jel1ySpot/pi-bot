@@ -57,6 +57,7 @@ export class Chat {
         retry,
         signal,
         events.request,
+        { skills: o.skills, tools: o.tools },
         o.delta,
         o.started,
       )
@@ -82,6 +83,7 @@ export class Chat {
     retry: boolean,
     signal: AbortSignal,
     request: Context["request"],
+    selection: import("./sdk").Selection,
     delta?: (text: string) => void,
     started?: () => void,
   ) {
@@ -139,6 +141,7 @@ export class Chat {
           "chat.send",
           {
             conversation: id,
+            ...selection,
             model,
             messages,
             delta: (chunk) => {

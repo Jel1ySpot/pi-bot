@@ -1,6 +1,7 @@
 import type { ChatManager, Client, PluginManager, SettingsManager, Snapshot } from "./sdk"
 
 type Services = {
+  capabilities(): import("./sdk").Capabilities
   chat: ChatManager
   plugins: PluginManager
   settings: SettingsManager
@@ -19,6 +20,7 @@ export function localClient(services: Services, signal: AbortSignal): Client {
   }
   const { chat, plugins, settings } = services
   return {
+    capabilities: bind(services.capabilities),
     state: bind(() => ({
       plugins: plugins.list(),
       models: services.models(),

@@ -17,7 +17,28 @@ export interface Memory {
   forMessage(message: Incoming, scope?: "user" | "channel"): Conversation
   window(messages: Message[], options?: WindowOptions): Message[]
 }
-export type ModelRequest = {
+export type Selection = { skills?: string[]; tools?: string[] }
+export type Skill = { id: string; description: string }
+export type Tool = Skill & { inputSchema: Record<string, unknown> }
+export type Registered<T> = T & { owner: string; revision: string }
+export type Capabilities = { skills: Registered<Skill>[]; tools: Registered<Tool>[] }
+export type ToolResult = { text: string; isError?: boolean; details?: unknown }
+export type ToolCall = { id: string; name: string; arguments: Record<string, unknown> }
+export type StepRequest = ModelRequest & {
+  definitions: (Tool & { name: string })[]
+  previous?: { state: unknown; results: (ToolResult & { call: ToolCall })[] }
+}
+export type StepResult = { text: string; calls: ToolCall[]; state?: unknown }
+export type ContextDraft = {
+  origin: string
+  model: string
+  conversation?: string
+  messages: Message[]
+  skills: string[]
+  tools: string[]
+}
+export type ModelRequest = Selection & {
+  conversation?: string
   model: string
   messages: Message[]
   options?: Record<string, unknown>
@@ -68,6 +89,16 @@ export interface Events extends PluginEvents {
   "bot.message": [Received, void]
   "bot.send": [Outgoing, void]
   "model.generate": [ModelRequest, string]
+  "agent.run": [ModelRequest, string]
+  "model.step": [StepRequest, StepResult]
+  "context.prepare": [ContextDraft, Message[]]
+  "skill.read": [{ id: string }, string]
+  "tool.call": [
+    { id: string; arguments: Record<string, unknown>; revision?: string; callId?: string },
+    ToolResult,
+  ]
+  "tool.started": [{ id: string; callId: string }, void]
+  "tool.finished": [{ id: string; callId: string; isError: boolean }, void]
   "chat.send": [ModelRequest & { conversation: string }, string]
 }
 export type Input<K extends string> = K extends keyof Events ? Events[K][0] : unknown
@@ -168,7 +199,7 @@ export type Turn = Message & {
   status: "complete" | "pending" | "stopped" | "error"
   created: number
 }
-export type ChatOptions = {
+export type ChatOptions = Selection & {
   conversation?: string
   model?: string
   signal?: AbortSignal
@@ -198,6 +229,7 @@ export type Snapshot = {
 }
 /** The same asynchronous contract is available in-process and over a transport. */
 export interface Client {
+  capabilities(): Promise<Capabilities>
   state(): Promise<Snapshot>
   models(): Promise<string[]>
   readonly plugins: AsyncMethods<PluginManager>
@@ -231,7 +263,21 @@ export interface Context {
   emit<K extends string>(event: K, data: Input<K>, signal?: AbortSignal): Promise<void>
   request<K extends string>(event: K, data: Input<K>, signal?: AbortSignal): Promise<Output<K>>
   models(): string[]
-  provider(name: string, models: string[], generate: Handler<"model.generate">): void
+  provider(
+    name: string,
+    models: string[],
+    generate: Handler<"model.generate">,
+    step?: Handler<"model.step">,
+  ): void
+  tool(
+    tool: Tool,
+    execute: (args: Record<string, unknown>, meta: Meta & { callId: string }) => Maybe<ToolResult>,
+  ): void
+  skill(skill: Skill, read: (signal: AbortSignal) => Maybe<string>): void
+  context(
+    transform: (draft: ContextDraft, meta: Meta) => Maybe<void | Message[]>,
+    priority?: number,
+  ): void
   bot(id: string, send: Handler<"bot.send">): (message: Omit<Incoming, "bot">) => Promise<void>
   ui(extension: Extension): void
   action(name: string, fn: (body: unknown, signal: AbortSignal) => Maybe<unknown>): void

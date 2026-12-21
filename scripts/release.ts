@@ -28,6 +28,15 @@ try {
     await pack("examples/" + plugin, join(tmp, "plugins", plugin))
   await collect(tmp, "**/*")
   await collect(".", "src/*.ts")
+  // Bundle the tool validator and MCP transports with their transitive dependencies.
+  await Bun.build({
+    entrypoints: ["src/deps.ts"],
+    target: "bun",
+    outdir: join(tmp, "vendor"),
+    throw: true,
+  })
+  delete files[root + "/src/deps.ts"]
+  files[root + "/src/deps.js"] = Bun.file(join(tmp, "vendor/deps.js"))
   // Ship provider dependencies and the native module for the release host.
   await collect(".", "node_modules/@oh-my-pi/**/*")
   await collect(".", "scripts/pack.ts")

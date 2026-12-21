@@ -62,6 +62,8 @@ export async function handleApi(client: Client, route: string, req: Request) {
       headers: { "Cache-Control": "no-store" },
     })
   switch (route) {
+    case "capabilities":
+      return json(await client.capabilities())
     case "state":
       return json(await client.state())
     case "models":
@@ -81,8 +83,14 @@ export async function handleApi(client: Client, route: string, req: Request) {
     case "send":
       return stream((options) =>
         b.retry === true
-          ? chat.retry(id, { ...options, model: b.model })
-          : chat.send(b.text, { ...options, conversation: id, model: b.model }),
+          ? chat.retry(id, { ...options, model: b.model, skills: b.skills, tools: b.tools })
+          : chat.send(b.text, {
+              ...options,
+              conversation: id,
+              model: b.model,
+              skills: b.skills,
+              tools: b.tools,
+            }),
       )
     case "action":
       return json(await client.call(id, b.name, b.payload))

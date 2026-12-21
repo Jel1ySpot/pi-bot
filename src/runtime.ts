@@ -1,4 +1,5 @@
 import { localClient } from "./client"
+import { contextPipeline, extensions } from "./capabilities"
 import type { Settings, Values, SettingsManager } from "./sdk"
 import { appSchema } from "./settings"
 import { validateSettings, parseSettings, publicValues, configure } from "./settings"
@@ -26,6 +27,7 @@ type Definition = {
 }
 type Action = Parameters<Context["action"]>[1]
 class Scope {
+  capabilities: import("./sdk").Capabilities = { tools: [], skills: [] }
   scheduler?: PluginScheduler
   stop = new AbortController()
   actions = new Map<string, Action>()
@@ -88,6 +90,7 @@ export class Runtime {
     }
   }
   constructor(path: string, builtins: Builtin[] = [], packages?: Packages) {
+    contextPipeline(this.bus)
     this.root = resolve(path)
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
     this.packages = packages ?? new Packages(join(this.root, "packages"))
@@ -179,6 +182,13 @@ export class Runtime {
   client(origin: string, signal: AbortSignal) {
     return localClient(
       {
+        capabilities: () => {
+          const active = [...this.live.values()].filter((s) => s.ready)
+          return structuredClone({
+            skills: active.flatMap((s) => s.capabilities.skills),
+            tools: active.flatMap((s) => s.capabilities.tools),
+          })
+        },
         plugins: this.plugins,
         settings: this.settings,
         models: this.models,
@@ -209,6 +219,7 @@ export class Runtime {
     const client = this.client(id, signal)
     return {
       ...events,
+      ...extensions(events, id, scope.revision, scope.capabilities),
       client,
       chat: this.chat.scope(id, signal),
       call: client.call,
@@ -265,7 +276,7 @@ export class Runtime {
         check(identifier.test(name) && !scope.actions.has(name), "无效或重复的操作")
         scope.actions.set(name, fn)
       },
-      provider: (name, models, generate) => {
+      provider: (name, models, generate, step) => {
         check(
           identifier.test(name) && ![...this.live.values()].some((s) => s.providers.has(name)),
           "无效或重复的 provider",
@@ -276,14 +287,19 @@ export class Runtime {
           "模型名无效",
         )
         scope.providers.set(name, names)
+        const accepts = (r: { model: string }) =>
+          scope.ready &&
+          r.model.startsWith(name + "/") &&
+          names.includes(r.model.slice(name.length + 1))
         events.handle(
           "model.generate",
-          generate,
-          (r) =>
-            scope.ready &&
-            r.model.startsWith(name + "/") &&
-            names.includes(r.model.slice(name.length + 1)),
+          (req, meta) => {
+            check(!req.tools?.length, "请先启用 Agent 工具执行插件")
+            return generate(req, meta)
+          },
+          accepts,
         )
+        if (step) events.handle("model.step", step, accepts)
       },
       bot: (bot, send) => {
         check(

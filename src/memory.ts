@@ -69,7 +69,15 @@ export function createMemory(
       o.signal?.throwIfAborted()
       const answer = await request(
         "model.generate",
-        { model: o.model, messages, delta: o.delta, options: o.options },
+        {
+          model: o.model,
+          messages,
+          delta: o.delta,
+          options: o.options,
+          skills: o.skills,
+          tools: o.tools,
+          conversation: o.conversation ?? key,
+        },
         o.signal,
       )
       check(typeof answer === "string" && answer.length, "模型没有返回文本")

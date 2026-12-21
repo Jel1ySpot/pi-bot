@@ -22,7 +22,11 @@ export function httpClient(base = "/api/"): Client {
     await json(route, data)
   }
   async function send(text: string, o: ChatOptions = {}, retry = false): Promise<Reply> {
-    const res = await post("send", { id: o.conversation, model: o.model, text, retry }, o.signal)
+    const res = await post(
+      "send",
+      { id: o.conversation, model: o.model, text, retry, skills: o.skills, tools: o.tools },
+      o.signal,
+    )
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
     let buf = ""
     try {
@@ -44,6 +48,7 @@ export function httpClient(base = "/api/"): Client {
     }
   }
   return {
+    capabilities: () => json("capabilities"),
     state: () => json("state"),
     models: () => json("models"),
     call: (id, name, payload) => json("action", { id, name, payload }),
