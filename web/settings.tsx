@@ -2,7 +2,7 @@ import { useState, useEffect } from "react"
 import type { SettingsSnapshot, Values } from "../src/sdk"
 import { client, extensionList, type State } from "./api"
 import { Fields } from "./fields"
-import { Mount } from "./extensions"
+import { SettingsForm } from "./extensions"
 import { SlidersHorizontal, Plug, RotateCcw, Check } from "lucide-react"
 
 export function Preferences({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
@@ -31,6 +31,31 @@ export function Preferences({ state, refresh }: { state: State; refresh: () => P
   useEffect(() => {
     load("$app").catch((e) => report(e.message))
   }, [])
+  const revision = state.plugins.find((p) => p.manifest.id === selected)?.settingsRevision
+  useEffect(() => {
+    if (
+      !revision ||
+      !snapshot ||
+      revision === snapshot.revision ||
+      busy ||
+      data !== snapshot.values
+    )
+      return
+    let cancelled = false
+    client.settings
+      .get(selected)
+      .then((row) => {
+        if (cancelled) return
+        list((rows) => rows.map((item) => (item.id === selected ? row : item)))
+        set((old) => (old === snapshot.values ? row.values : old))
+      })
+      .catch((e) => {
+        if (!cancelled) report(e.message)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [revision, selected, snapshot, busy, data])
   async function save(reset = false) {
     if (!snapshot || busy) return
     if (reset && !confirm("恢复默认值将清除当前分组的设置和密钥。确定继续？")) return
@@ -83,19 +108,18 @@ export function Preferences({ state, refresh }: { state: State; refresh: () => P
                   恢复默认
                 </button>
               </div>
-              <Fields plugin={selected} schema={snapshot.schema} values={data} change={change} />
-              {entries
-                .filter((ext) => ext.plugin === selected)
-                .map((ext) => (
-                  <Mount
-                    key={ext.key}
-                    ext={ext}
-                    settings={{
-                      get: (k) => data[k] ?? "",
-                      set: (k, v) => change({ ...data, [k]: v }),
-                    }}
-                  />
-                ))}
+              <SettingsForm
+                entries={entries.filter((ext) => ext.plugin === selected)}
+                settings={{
+                  get: (k) => data[k] ?? "",
+                  set: (k, v) => {
+                    set((old) => ({ ...old, [k]: v }))
+                    mark(false)
+                  },
+                }}
+              >
+                <Fields plugin={selected} schema={snapshot.schema} values={data} change={change} />
+              </SettingsForm>
               <div className="line">
                 <small role="status">{saved ? "设置已保存" : ""}</small>
                 <button disabled={busy} className="primary">

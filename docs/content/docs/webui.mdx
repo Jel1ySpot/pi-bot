@@ -35,6 +35,8 @@ export default {
 | `chat.message` | 每条生成完毕的消息下方 |
 | `settings` | 所属插件的设置表单，使用 api.settings 操作草稿 |
 
+登录等前置步骤可以注册为 `ctx.ui({ id: "login", title: "绑定账号", slot: "settings", position: "before" })`，在插件设置弹窗与统一设置页的字段前展示。默认位置是字段之后。启用插件后才会加载扩展。插件从服务端保存配置时，未编辑的表单自动刷新，已有草稿保留并继续使用原版本检查冲突。组件卸载时请取消轮询。
+
 通过 `api.client` 和工作台共用 [Client API](/docs/client)。例如 `await api.client.chat.list()` 读取会话，`await api.client.plugins.reload(id)` 重载插件。服务端可以把相同的逻辑交给 `ctx.client` 执行。
 
 `api.conversation` 给出当前会话 ID，新会话开始前可能为空。消息插槽有 `api.message`。`api.insert(text)` 追加草稿，`api.asset("help.txt")` 返回当前版本的资源地址。`api.call(name, payload)` 调用同一插件注册的操作并返回 JSON。

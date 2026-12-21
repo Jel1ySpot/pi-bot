@@ -230,6 +230,7 @@ export type Manifest = {
   modelProvider?: "single" | "multi"
 }
 export type Extension = {
+  position?: "before" | "after"
   id: string
   title: string
   slot: "page" | "chat.header" | "chat.composer" | "chat.message" | "settings"

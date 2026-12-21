@@ -21,6 +21,8 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 
 ## 事件与消息流
 
+- `settings` 挂载点由两个配置入口共用，`position: "before"` 放在通用表单字段之前。仅同步尚未编辑的外部变更。账号授权等流程由插件在服务端保存密钥，WebUI 不依赖特定平台。
+
 - `src/bus.ts` 为每个插件创建独立作用域。只有 setup 成功的监听器参与分发。`emit/on` 并行广播，所有监听器结束后汇总异常。`request/handle` 选择按注册顺序第一个接受数据的处理器。两者都先走 `use` 中间件，优先级高的在外层，`next(replacement?)` 最多调用一次。
 - 传播 `meta.signal` 给嵌套请求和外部 I/O。事件默认超时 180 秒。取消不会强制终止忽略信号的第三方代码。
 - `ctx.bot(id, send)` 返回接收函数。适配器归一化外部消息后广播 `bot.message`。业务插件可请求 `model.generate` 后调用 `msg.reply(text, { quote: true })`。回复通过 `bot.send` 按 bot ID 路由，保留频道和话题。参见 `examples/telegram` 和 `examples/responder`。

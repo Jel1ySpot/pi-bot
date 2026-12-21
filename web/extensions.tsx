@@ -6,6 +6,28 @@ import { Inbox } from "./inbox"
 // Native pages ship with the workbench. The server still owns registration and lifetime.
 const pages = new Map([["bot-inbox/messages", Inbox]])
 
+export function SettingsForm({
+  entries,
+  settings,
+  children,
+}: {
+  entries: UI[]
+  settings: NonNullable<BrowserAPI["settings"]>
+  children: React.ReactNode
+}) {
+  const render = (before: boolean) =>
+    entries
+      .filter((e) => e.slot === "settings" && (e.position === "before") === before)
+      .map((ext) => <Mount key={ext.key} ext={ext} settings={settings} />)
+  return (
+    <>
+      {render(true)}
+      {children}
+      {render(false)}
+    </>
+  )
+}
+
 export function Mount(props: Partial<BrowserAPI> & { ext: UI }) {
   const { ext } = props
   const Page = ext.builtin && ext.slot === "page" && pages.get(ext.key)

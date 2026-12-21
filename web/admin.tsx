@@ -1,7 +1,7 @@
 import { Fields } from "./fields"
 import { Development } from "./development"
 import type { Values } from "../src/sdk"
-import { Mount } from "./extensions"
+import { SettingsForm } from "./extensions"
 import { extensionList } from "./api"
 import { useState, useRef, useEffect, type ReactNode } from "react"
 import {
@@ -109,6 +109,18 @@ export function Admin({
     }
   }
   const id = target?.manifest.id
+  // A plugin can finish account setup and reload while its settings dialog is open.
+  useEffect(() => {
+    if (dialog !== "settings" || !target || busy || edits !== target.values) return
+    const current = state.plugins.find((p) => p.manifest.id === id)
+    if (
+      current &&
+      (current.settingsRevision !== target.settingsRevision || current.revision !== target.revision)
+    ) {
+      setTarget(current)
+      setEdits(current.values)
+    }
+  }, [state.plugins, dialog, target, id, busy, edits])
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState("全部")
   const [source, setSource] = useState("")
@@ -465,27 +477,21 @@ export function Admin({
               }}
             >
               {dialog === "settings" && target && (
-                <Fields
-                  plugin={target.manifest.id}
-                  schema={target.manifest.settings ?? {}}
-                  values={edits}
-                  change={setEdits}
-                />
+                <SettingsForm
+                  entries={extensionList([target])}
+                  settings={{
+                    get: (key) => edits[key] ?? target.values[key] ?? "",
+                    set: (key, value) => setEdits((old) => ({ ...old, [key]: value })),
+                  }}
+                >
+                  <Fields
+                    plugin={target.manifest.id}
+                    schema={target.manifest.settings ?? {}}
+                    values={edits}
+                    change={setEdits}
+                  />
+                </SettingsForm>
               )}
-              {dialog === "settings" &&
-                target &&
-                extensionList([target])
-                  .filter((e) => e.slot === "settings")
-                  .map((ext) => (
-                    <Mount
-                      key={ext.key}
-                      ext={ext}
-                      settings={{
-                        get: (key) => edits[key] ?? target.values[key] ?? "",
-                        set: (key, value) => setEdits((old) => ({ ...old, [key]: value })),
-                      }}
-                    />
-                  ))}
               {dialog === "delete" && <p>将停止插件并删除安装包及配置。插件存储的数据会保留。</p>}
               {dialog === "install" && (
                 <>
