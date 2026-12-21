@@ -1,3 +1,4 @@
+import { validateSettings } from "./settings"
 import { mkdir, rm, rename } from "node:fs/promises"
 import { join } from "node:path"
 import type { Manifest } from "./sdk"
@@ -51,18 +52,7 @@ export function validate(m: Manifest) {
     )
     check(typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash), "无效的 SHA-256")
   }
-  check(m.settings === undefined || record(m.settings), "无效的设置")
-  for (const [key, field] of Object.entries(m.settings ?? {})) {
-    check(
-      /^[a-zA-Z][\w-]{0,63}$/.test(key) &&
-        record(field) &&
-        typeof field.label === "string" &&
-        (field.secret === undefined || typeof field.secret === "boolean") &&
-        (field.required === undefined || typeof field.required === "boolean") &&
-        (field.default === undefined || (!field.secret && typeof field.default === "string")),
-      "无效的设置字段",
-    )
-  }
+  if (m.settings !== undefined) validateSettings(m.settings)
 }
 export type Download = (url: URL, limit: number) => Promise<Uint8Array>
 async function download(url: URL, limit: number) {

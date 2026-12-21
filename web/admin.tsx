@@ -1,3 +1,7 @@
+import { Fields } from "./fields"
+import type { Values } from "../src/sdk"
+import { Mount } from "./extensions"
+import { extensionList } from "./api"
 import { useState, useRef, useEffect, type ReactNode } from "react"
 import {
   Boxes,
@@ -72,11 +76,11 @@ export function Admin({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
-  const [edits, setEdits] = useState<Record<string, string>>({})
+  const [edits, setEdits] = useState<Values>({})
   function open(mode: typeof dialog, p?: PluginInfo) {
     setError("")
     setNotice("")
-    setEdits({})
+    setEdits(p?.values ?? {})
     setTarget(p)
     setUrl(p?.source ?? "")
     setPreview(undefined)
@@ -242,7 +246,7 @@ export function Admin({
                   {label(p)}
                 </span>
                 <div className="tools">
-                  {m.settings && (
+                  {(m.settings || p.extensions.some((e) => e.slot === "settings")) && (
                     <button
                       disabled={busy}
                       title="设置"
@@ -383,35 +387,28 @@ export function Admin({
               }
             }}
           >
+            {dialog === "settings" && target && (
+              <Fields
+                plugin={target.manifest.id}
+                schema={target.manifest.settings ?? {}}
+                values={edits}
+                change={setEdits}
+              />
+            )}
             {dialog === "settings" &&
-              Object.entries(target!.manifest.settings ?? {}).map(([key, f]) => (
-                <label key={key}>
-                  {f.label}
-                  <input
-                    autoComplete="off"
-                    required={f.required && !target?.configured.includes(key)}
-                    type={f.secret ? "password" : "text"}
-                    placeholder={
-                      f.secret && target?.configured.includes(key)
-                        ? edits[key] === ""
-                          ? "保存时清除密钥"
-                          : "已设置，留空不变"
-                        : ""
-                    }
-                    value={edits[key] ?? target?.values[key] ?? ""}
-                    onChange={(e) => {
-                      const next = { ...edits, [key]: e.target.value }
-                      if (f.secret && !next[key]) delete next[key]
-                      setEdits(next)
+              target &&
+              extensionList([target])
+                .filter((e) => e.slot === "settings")
+                .map((ext) => (
+                  <Mount
+                    key={ext.key}
+                    ext={ext}
+                    settings={{
+                      get: (key) => edits[key] ?? target.values[key] ?? "",
+                      set: (key, value) => setEdits((old) => ({ ...old, [key]: value })),
                     }}
                   />
-                  {f.secret && target?.configured.includes(key) && (
-                    <button type="button" onClick={() => setEdits({ ...edits, [key]: "" })}>
-                      清除已存密钥
-                    </button>
-                  )}
-                </label>
-              ))}
+                ))}
             {dialog === "delete" && <p>将停止插件并删除安装包及配置。插件存储的数据会保留。</p>}
             {dialog === "install" && (
               <>

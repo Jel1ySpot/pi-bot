@@ -911,7 +911,11 @@ dialog label {
   display: block;
   margin-top: 16px;
 }
-dialog input {
+dialog input,
+dialog select,
+dialog textarea {
+  color: inherit;
+  font: inherit;
   margin-top: 6px;
   display: block;
   width: 100%;
@@ -923,6 +927,20 @@ dialog input {
 dialog .primary {
   margin-top: 22px;
   width: 100%;
+}
+dialog input[type="checkbox"] {
+  display: inline-block;
+  width: auto;
+  float: right;
+  accent-color: var(--blue);
+}
+dialog textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+dialog label small {
+  display: block;
+  margin-top: 4px;
 }
 dialog .preview {
   background: var(--soft);
@@ -1006,5 +1024,117 @@ dialog .warning {
   }
   .hint {
     min-height: 30px;
+  }
+}
+dialog:has(.array) {
+  width: min(620px, 95vw);
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.fields > * {
+  min-width: 0;
+  grid-column: 1/-1;
+}
+.fields label {
+  margin: 0;
+  font-size: 12px;
+}
+.fields .select,
+.fields .boolean,
+.fields .number {
+  grid-column: span 1;
+}
+.fields .boolean {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fields .boolean input {
+  margin: 0;
+}
+.fieldInput,
+.arrayActions,
+.item,
+summary {
+  display: flex;
+  align-items: center;
+}
+.fieldInput input {
+  min-width: 0;
+}
+.fields input,
+.fields select {
+  padding: 6px 9px;
+  margin-top: 4px;
+}
+.fields small {
+  display: block;
+  font-size: 11px;
+  margin: 3px 0 0;
+}
+.array .line button {
+  font-size: 12px;
+  color: var(--blue);
+  padding: 4px 7px;
+}
+.array button svg,
+summary svg {
+  width: 15px;
+  height: 15px;
+}
+.entry,
+fieldset {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin: 7px 0;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  gap: 6px;
+  min-height: 26px;
+}
+details:not([open]) summary svg {
+  transform: rotate(-90deg);
+}
+.arrayActions {
+  float: right;
+  gap: 1px;
+}
+.arrayActions button {
+  padding: 6px;
+}
+.item {
+  gap: 6px;
+  margin-top: 5px;
+}
+.item > .field {
+  flex: 1;
+  min-width: 0;
+}
+.item .field label {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.item .field input {
+  margin: 0;
+}
+dialog form > .primary {
+  position: sticky;
+  bottom: 0;
+}
+@media (max-width: 520px) {
+  dialog {
+    padding: 14px;
+  }
+  .fields .select,
+  .fields .number {
+    grid-column: 1/-1;
   }
 }

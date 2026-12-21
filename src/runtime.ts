@@ -1,3 +1,5 @@
+import type { Settings, Values } from "./sdk"
+import { validateSettings, parseSettings, publicValues, configure } from "./settings"
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
@@ -10,11 +12,13 @@ import { rm } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 
 type Definition = {
+  dynamic?: Settings
   manifest: Manifest
   source?: string
   digest?: string
   enabled: boolean
-  config: Record<string, string>
+  config: Values
+  salt?: string
 }
 type Action = Parameters<Context["action"]>[1]
 class Scope {
@@ -93,6 +97,8 @@ export class Runtime {
       this.definitions.set(manifest.id, {
         manifest,
         enabled: saved?.enabled ?? enabled,
+        dynamic: saved?.dynamic,
+        salt: saved?.salt,
         config: saved?.config ?? {},
       })
     }
@@ -128,15 +134,34 @@ export class Runtime {
     const events = this.bus.scope(id, signal, () => scope.ready)
     const dataPath = join(this.root, "storage", id)
     mkdirSync(dataPath, { recursive: true })
+    const dynamic: Settings = {}
+    def.dynamic = dynamic
+    const values = parseSettings(def.manifest.settings ?? {}, def.config)
     const config = Object.fromEntries(
-      Object.entries(def.manifest.settings ?? {}).map(([k, v]) => {
-        const value = Object.hasOwn(def.config, k) ? def.config[k]! : (v.default ?? "")
-        check(!v.required || value.trim(), "请配置 " + v.label)
-        return [k, value]
-      }),
+      Object.entries(values).map(([key, v]) => [
+        key,
+        typeof v === "string" ? v : JSON.stringify(v),
+      ]),
     )
     return {
       ...events,
+      values,
+      settings: {
+        register(schema, validate) {
+          signal.throwIfAborted()
+          check(!scope.ready, "请在 setup 中注册设置")
+          validateSettings(schema)
+          for (const key of Object.keys(schema))
+            check(
+              !Object.hasOwn(def.manifest.settings ?? {}, key) && !Object.hasOwn(dynamic, key),
+              "设置字段重复：" + key,
+            )
+          Object.assign(dynamic, structuredClone(schema))
+          const result = parseSettings(schema, def.config)
+          validate?.(result)
+          return result
+        },
+      },
       memory: createMemory(this.db, id, signal, events.request),
       id,
       signal,
@@ -294,7 +319,13 @@ export class Runtime {
         } catch (err) {
           this.errors.set(id, String(err))
         }
-      } else if (old?.enabled) this.errors.set(id, String(e))
+      } else if (old) {
+        if (old.enabled) this.errors.set(id, String(e))
+        if (def.dynamic && reason === "enable") {
+          old.dynamic = def.dynamic
+          this.db.run("INSERT OR REPLACE INTO plugins VALUES(?,?)", [id, JSON.stringify(old)])
+        }
+      }
       throw e
     }
   }
@@ -310,8 +341,9 @@ export class Runtime {
       const config = Object.fromEntries(
         Object.entries(old?.config ?? {}).filter(
           ([k]) =>
-            Object.hasOwn(manifest.settings ?? {}, k) &&
-            (!old?.manifest.settings?.[k]?.secret || manifest.settings?.[k]?.secret),
+            (Object.hasOwn(manifest.settings ?? {}, k) || Object.hasOwn(old?.dynamic ?? {}, k)) &&
+            (!(old?.manifest.settings?.[k] ?? old?.dynamic?.[k])?.secret ||
+              (manifest.settings?.[k] ?? old?.dynamic?.[k])?.secret),
         ),
       )
       await this.replace(
@@ -323,28 +355,30 @@ export class Runtime {
   plugins: PluginManager = {
     list: () =>
       structuredClone(
-        [...this.definitions.values()].map(({ manifest, source, enabled, config }): PluginInfo => {
-          const id = manifest.id,
-            s = this.live.get(id)
-          const values = Object.fromEntries(
-            Object.entries(manifest.settings ?? {})
-              .filter(([, v]) => !v.secret)
-              .map(([k, v]) => [k, Object.hasOwn(config, k) ? config[k]! : (v.default ?? "")]),
-          )
-          return {
-            manifest,
-            source,
-            enabled,
-            running: s?.ready ?? false,
-            error: this.errors.get(id),
-            revision: s?.revision,
-            values,
-            configured: Object.keys(config).filter((k) => !!config[k]),
-            extensions: s?.ready ? s.extensions : [],
-            providers: [...(s?.providers.keys() ?? [])],
-            bots: [...(s?.bots ?? [])],
-          }
-        }),
+        [...this.definitions.values()].map(
+          ({ manifest: raw, source, enabled, config, dynamic, salt }): PluginInfo => {
+            const manifest =
+              dynamic && Object.keys(dynamic).length
+                ? { ...raw, settings: { ...raw.settings, ...dynamic } }
+                : raw
+            const id = manifest.id,
+              s = this.live.get(id)
+            const values = publicValues(manifest.settings ?? {}, config, salt ?? id)
+            return {
+              manifest,
+              source,
+              enabled,
+              running: s?.ready ?? false,
+              error: this.errors.get(id),
+              revision: s?.revision,
+              values,
+              configured: Object.keys(config).filter((k) => !!config[k]),
+              extensions: s?.ready ? s.extensions : [],
+              providers: [...(s?.providers.keys() ?? [])],
+              bots: [...(s?.bots ?? [])],
+            }
+          },
+        ),
       ),
     preview: (url) => this.packages.preview(url),
     install: (url, digest) => this.fetchPackage(url, digest),
@@ -366,14 +400,9 @@ export class Runtime {
     configure: (id, values) =>
       this.lock(id, () => {
         const d = this.find(id)
-        for (const [k, v] of Object.entries(values))
-          check(
-            Object.hasOwn(d.manifest.settings ?? {}, k) &&
-              typeof v === "string" &&
-              v.length <= 8192,
-            "未知配置项或配置过长",
-          )
-        return this.replace({ ...d, config: { ...d.config, ...values } }, "configure")
+        const fields = { ...d.manifest.settings, ...d.dynamic }
+        const config = configure(fields, d.config, values, d.salt ?? id)
+        return this.replace({ ...d, config, salt: crypto.randomUUID() }, "configure")
       }),
     uninstall: (id) =>
       this.lock(id, async () => {

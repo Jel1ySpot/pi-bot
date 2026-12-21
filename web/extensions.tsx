@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from "react"
 import type { BrowserAPI, Plugin } from "../src/sdk"
 import { api, type UI } from "./api"
 
-export function Mount({ ext, conversation, message, insert }: Partial<BrowserAPI> & { ext: UI }) {
+export function Mount({
+  ext,
+  conversation,
+  message,
+  insert,
+  settings,
+}: Partial<BrowserAPI> & { ext: UI }) {
+  const form = useRef(settings)
+  form.current = settings
   const root = useRef<HTMLDivElement>(null)
   const [error, setError] = useState("")
   const base = "/plugin/" + ext.plugin + "/" + ext.revision + "/"
@@ -18,6 +26,9 @@ export function Mount({ ext, conversation, message, insert }: Partial<BrowserAPI
         if (closed) return
         if (!plugin.mount) throw Error("缺少 mount")
         cleanup = plugin.mount(node, ext, {
+          settings: form.current
+            ? { get: (k) => form.current?.get(k) ?? "", set: (k, v) => form.current?.set(k, v) }
+            : undefined,
           conversation,
           message,
           asset: (path) => base + "assets/" + path,

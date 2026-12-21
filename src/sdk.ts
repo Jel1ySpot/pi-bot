@@ -76,8 +76,46 @@ export type Middleware<K extends string> = (
   next: (replacement?: Input<K>) => Promise<Output<K>>,
   meta: Meta,
 ) => Maybe<Output<K>>
-export type Field = { label: string; secret?: boolean; default?: string; required?: boolean }
+export type Field = {
+  label: string
+  description?: string
+  secret?: boolean
+  required?: boolean
+  type?: "text" | "textarea" | "number" | "boolean" | "select" | "object" | "array"
+  properties?: Settings
+  items?: Field
+  when?: { key: string; equals: string | number | boolean }
+  bind?: readonly string[]
+  placeholder?: string
+  presets?: Readonly<Record<string, Values>>
+  suggestions?: string
+  default?: string | number | boolean
+  min?: number
+  max?: number
+  options?: readonly string[]
+}
 export type Settings = Record<string, Field>
+export function defineSettings<const S extends Settings>(fields: S): S {
+  return fields
+}
+export type InferSettings<S extends Settings> = SettingValues<S>
+export type SettingData = string | number | boolean | SettingData[] | { [key: string]: SettingData }
+export type Values = Record<string, SettingData>
+export type FieldValue<F extends Field> = F extends {
+  type: "select"
+  options: readonly (infer V extends string)[]
+}
+  ? V
+  : F extends { type: "array"; items: infer I extends Field }
+    ? FieldValue<I>[]
+    : F extends { type: "object"; properties: infer P extends Settings }
+      ? SettingValues<P>
+      : F extends { type: "boolean" }
+        ? boolean
+        : F extends { type: "number" }
+          ? number
+          : string
+export type SettingValues<S extends Settings> = { readonly [K in keyof S]: FieldValue<S[K]> }
 export type Manifest = {
   api: 1
   id: string
@@ -91,9 +129,16 @@ export type Manifest = {
 export type Extension = {
   id: string
   title: string
-  slot: "page" | "chat.header" | "chat.composer" | "chat.message"
+  slot: "page" | "chat.header" | "chat.composer" | "chat.message" | "settings"
 }
 export interface Context {
+  readonly settings: {
+    register<const S extends Settings>(
+      schema: S,
+      validate?: (values: SettingValues<S>) => void,
+    ): SettingValues<S>
+  }
+  readonly values: Readonly<Values>
   readonly memory: Memory
   readonly plugins: PluginManager
   readonly id: string
@@ -121,7 +166,7 @@ export type PluginInfo = {
   running: boolean
   error?: string
   revision?: string
-  values: Record<string, string>
+  values: Values
   configured: string[]
   extensions: Extension[]
   providers: string[]
@@ -135,7 +180,7 @@ export interface PluginManager {
   enable(id: string): Promise<void>
   disable(id: string): Promise<void>
   reload(id: string): Promise<void>
-  configure(id: string, values: Record<string, string>): Promise<void>
+  configure(id: string, values: Values): Promise<void>
   uninstall(id: string): Promise<void>
 }
 export interface Plugin {
@@ -143,6 +188,7 @@ export interface Plugin {
   mount?(root: HTMLElement, extension: Extension, api: BrowserAPI): void | (() => void)
 }
 export interface BrowserAPI {
+  settings?: { get(key: string): SettingData; set(key: string, value: SettingData): void }
   asset(path: string): string
   call<T>(action: string, payload?: unknown): Promise<T>
   conversation?: string

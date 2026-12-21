@@ -3,9 +3,12 @@
   "id": "responder",
   "name": "Ask",
   "version": "1.0.0",
-  "description": "使用 /ask 发起单轮对话。",
+  "description": "使用 /ask 多轮对话，/reset 清空当前上下文。",
   "settings": {
-    "model": { "label": "模型 ID", "default": "local/echo", "required": true },
-    "quote": { "label": "引用原消息（yes / no）", "default": "yes" }
+    "model": {
+      "label": "模型 ID",
+      "default": "local/echo",
+      "required": true
+    }
   }
 }
