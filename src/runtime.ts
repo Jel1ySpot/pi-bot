@@ -1,0 +1,349 @@
+import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
+import { Bus, untilAbort } from "./bus"
+import { Packages, identifier, check, sha } from "./packages"
+import { Database } from "bun:sqlite"
+import { join, resolve } from "node:path"
+import { mkdirSync } from "node:fs"
+import { rm } from "node:fs/promises"
+import { pathToFileURL } from "node:url"
+
+type Definition = {
+  manifest: Manifest
+  source?: string
+  digest?: string
+  enabled: boolean
+  config: Record<string, string>
+}
+type Action = Parameters<Context["action"]>[1]
+class Scope {
+  stop = new AbortController()
+  actions = new Map<string, Action>()
+  extensions: Extension[] = []
+  providers = new Map<string, string[]>()
+  bots = new Set<string>()
+  cleanup: (() => Maybe<void>)[] = []
+  revision = crypto.randomUUID()
+  ready = false
+  async close() {
+    this.stop.abort()
+    for (const fn of this.cleanup.reverse()) {
+      try {
+        await untilAbort(Promise.resolve(fn()), AbortSignal.timeout(5000))
+      } catch (e) {
+        console.error("Plugin cleanup failed", e)
+      }
+    }
+  }
+}
+export type Builtin = { manifest: Manifest; plugin: Plugin; enabled: boolean }
+export class Runtime {
+  readonly bus = new Bus()
+  readonly db: Database
+  readonly packages: Packages
+  private definitions = new Map<string, Definition>()
+  private live = new Map<string, Scope>()
+  private errors = new Map<string, string>()
+  private builtins = new Map<string, Plugin>()
+  private busy = new Set<string>()
+  readonly root: string
+  private closing = false
+  constructor(path: string, builtins: Builtin[] = [], packages?: Packages) {
+    this.root = resolve(path)
+    mkdirSync(this.root, { recursive: true, mode: 0o700 })
+    this.packages = packages ?? new Packages(join(this.root, "packages"))
+    this.db = new Database(join(this.root, "pi.sqlite"), { create: true })
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+   CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY, definition TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS kv(owner TEXT,key TEXT,value TEXT,PRIMARY KEY(owner,key));`)
+    for (const row of this.db
+      .query<{ definition: string }, []>("SELECT definition FROM plugins")
+      .all()) {
+      const def: Definition = JSON.parse(row.definition)
+      if (def.source) this.definitions.set(def.manifest.id, def)
+    }
+    for (const { manifest, plugin, enabled } of builtins) {
+      const row = this.db
+        .query<{ definition: string }, [string]>("SELECT definition FROM plugins WHERE id=?")
+        .get(manifest.id)
+      const saved = row ? JSON.parse(row.definition) : null
+      this.builtins.set(manifest.id, plugin)
+      this.definitions.set(manifest.id, {
+        manifest,
+        enabled: saved?.enabled ?? enabled,
+        config: saved?.config ?? {},
+      })
+    }
+  }
+  async start() {
+    for (const [id, def] of [...this.definitions])
+      if (def.enabled && !this.live.has(id) && this.definitions.get(id) === def) {
+        try {
+          await this.lock(id, () => this.load(def))
+        } catch (e) {
+          this.errors.set(id, String(e))
+        }
+      }
+  }
+  async close() {
+    this.closing = true
+    for (const id of [...this.live.keys()].reverse()) await this.stop(id)
+    this.db.close()
+  }
+  models = () =>
+    [...this.live.values()]
+      .filter((s) => s.ready)
+      .flatMap((s) => [...s.providers].flatMap(([p, ms]) => ms.map((m) => p + "/" + m)))
+  private context(def: Definition, scope: Scope): Context {
+    const id = def.manifest.id,
+      signal = scope.stop.signal
+    const events = this.bus.scope(id, signal)
+    const dataPath = join(this.root, "storage", id)
+    mkdirSync(dataPath, { recursive: true })
+    const config = Object.fromEntries(
+      Object.entries(def.manifest.settings ?? {}).map(([k, v]) => {
+        const value = def.config[k] ?? v.default ?? ""
+        check(!v.required || value.trim(), "请配置 " + v.label)
+        return [k, value]
+      }),
+    )
+    return {
+      ...events,
+      id,
+      signal,
+      dataPath,
+      config: Object.freeze(config),
+      models: this.models,
+      plugins: this.plugins,
+      get: <T>(key: string) => {
+        const row = this.db
+          .query<{ value: string }, [string, string]>(
+            "SELECT value FROM kv WHERE owner=? AND key=?",
+          )
+          .get(id, key)
+        return row ? (JSON.parse(row.value) as T) : undefined
+      },
+      set: (key, value) => {
+        signal.throwIfAborted()
+        this.db.run("INSERT OR REPLACE INTO kv VALUES(?,?,?)", [id, key, JSON.stringify(value)])
+      },
+      dispose: (fn) => {
+        signal.throwIfAborted()
+        scope.cleanup.push(fn)
+      },
+      ui: (extension) => {
+        check(
+          identifier.test(extension.id) && !scope.extensions.some((e) => e.id === extension.id),
+          "无效或重复的组件 ID",
+        )
+        scope.extensions.push(extension)
+      },
+      action: (name, fn) => {
+        check(identifier.test(name) && !scope.actions.has(name), "无效或重复的操作")
+        scope.actions.set(name, fn)
+      },
+      provider: (name, models, generate) => {
+        check(
+          identifier.test(name) && ![...this.live.values()].some((s) => s.providers.has(name)),
+          "无效或重复的 provider",
+        )
+        const names = [...new Set(models)]
+        check(
+          names.length && names.every((m) => m.length > 0 && m.length <= 200 && !/\s/.test(m)),
+          "模型名无效",
+        )
+        scope.providers.set(name, names)
+        events.handle(
+          "model.generate",
+          generate,
+          (r) =>
+            scope.ready &&
+            r.model.startsWith(name + "/") &&
+            names.includes(r.model.slice(name.length + 1)),
+        )
+      },
+      bot: (bot, send) => {
+        check(
+          identifier.test(bot) && ![...this.live.values()].some((s) => s.bots.has(bot)),
+          "无效或重复的 bot ID",
+        )
+        scope.bots.add(bot)
+        events.handle("bot.send", send, (v) => v.bot === bot)
+        return (message) => {
+          const { channel, thread, id } = message
+          return events.emit("bot.message", {
+            ...message,
+            bot,
+            reply: (text, options) =>
+              events.request("bot.send", {
+                bot,
+                channel,
+                thread,
+                text,
+                quote: options?.quote ? id : undefined,
+              }),
+          })
+        }
+      },
+    }
+  }
+  private async load(def: Definition) {
+    const {
+      manifest: { id },
+      digest,
+    } = def
+    const scope = new Scope()
+    this.live.set(id, scope)
+    try {
+      let plugin = this.builtins.get(id)
+      if (!plugin) {
+        const file = join(this.packages.path(id, digest!), "plugin.js")
+        check(sha(await Bun.file(file).bytes()) === def.manifest.files["plugin.js"], "插件包已损坏")
+        plugin = (await import(pathToFileURL(file).href + "?v=" + scope.revision)).default
+      }
+      check(plugin && typeof plugin.setup === "function", "缺少 setup")
+      await untilAbort(
+        Promise.resolve(plugin.setup(this.context(def, scope))),
+        AbortSignal.timeout(30000),
+      )
+      scope.ready = true
+      this.errors.delete(id)
+    } catch (e) {
+      await this.stop(id)
+      throw e
+    }
+  }
+  private async stop(id: string) {
+    const old = this.live.get(id)
+    this.live.delete(id)
+    await old?.close()
+  }
+  private async lock(id: string, fn: () => Promise<void>) {
+    check(!this.closing && !this.busy.has(id), "插件正在变更，请稍后重试")
+    this.busy.add(id)
+    try {
+      await fn()
+    } finally {
+      this.busy.delete(id)
+    }
+  }
+  private find(id: string) {
+    const def = this.definitions.get(id)
+    check(def, "插件不存在")
+    return def
+  }
+  private async replace(def: Definition) {
+    const id = def.manifest.id,
+      old = this.definitions.get(id)
+    const running = this.live.has(id)
+    await this.stop(id)
+    try {
+      if (def.enabled) await this.load(def)
+      this.db.run("INSERT OR REPLACE INTO plugins VALUES(?,?)", [id, JSON.stringify(def)])
+      this.definitions.set(id, def)
+      this.errors.delete(id)
+    } catch (e) {
+      await this.stop(id)
+      if (old && running) {
+        try {
+          await this.load(old)
+        } catch (err) {
+          this.errors.set(id, String(err))
+        }
+      } else if (old?.enabled) this.errors.set(id, String(e))
+      throw e
+    }
+  }
+  private async fetchPackage(source: string, expected?: string, update?: string) {
+    const { manifest, digest } = await this.packages.preview(source)
+    check(expected === undefined || expected === digest, "清单已变化，请重新确认")
+    const id = manifest.id
+    check(update === undefined || update === id, "更新的插件 ID 不匹配")
+    await this.lock(id, async () => {
+      const old = this.definitions.get(id)
+      check(update ? old?.source : !old, "插件已存在或不支持更新")
+      await this.packages.stage(source, manifest, digest)
+      const config = Object.fromEntries(
+        Object.entries(old?.config ?? {}).filter(
+          ([k]) =>
+            Object.hasOwn(manifest.settings ?? {}, k) &&
+            (!old?.manifest.settings?.[k]?.secret || manifest.settings?.[k]?.secret),
+        ),
+      )
+      await this.replace({ manifest, digest, source, enabled: old?.enabled ?? false, config })
+    })
+  }
+  plugins: PluginManager = {
+    list: () =>
+      structuredClone(
+        [...this.definitions.values()].map(({ manifest, source, enabled, config }): PluginInfo => {
+          const id = manifest.id,
+            s = this.live.get(id)
+          const values = Object.fromEntries(
+            Object.entries(manifest.settings ?? {})
+              .filter(([, v]) => !v.secret)
+              .map(([k, v]) => [k, config[k] ?? v.default ?? ""]),
+          )
+          return {
+            manifest,
+            source,
+            enabled,
+            running: s?.ready ?? false,
+            error: this.errors.get(id),
+            revision: s?.revision,
+            values,
+            configured: Object.keys(config).filter((k) => !!config[k]),
+            extensions: s?.ready ? s.extensions : [],
+            providers: [...(s?.providers.keys() ?? [])],
+            bots: [...(s?.bots ?? [])],
+          }
+        }),
+      ),
+    preview: (url) => this.packages.preview(url),
+    install: (url, digest) => this.fetchPackage(url, digest),
+    update: (id, url, digest) => this.fetchPackage(url ?? this.find(id).source ?? "", digest, id),
+    enable: (id) => this.lock(id, () => this.replace({ ...this.find(id), enabled: true })),
+    disable: (id) => this.lock(id, () => this.replace({ ...this.find(id), enabled: false })),
+    reload: (id) =>
+      this.lock(id, () => {
+        const d = this.find(id)
+        check(d.enabled, "请先启用插件")
+        return this.replace(d)
+      }),
+    configure: (id, values) =>
+      this.lock(id, () => {
+        const d = this.find(id)
+        for (const [k, v] of Object.entries(values))
+          check(
+            Object.hasOwn(d.manifest.settings ?? {}, k) &&
+              typeof v === "string" &&
+              v.length <= 8192,
+            "未知配置项或配置过长",
+          )
+        return this.replace({ ...d, config: { ...d.config, ...values } })
+      }),
+    uninstall: (id) =>
+      this.lock(id, async () => {
+        check(this.find(id).source, "内置插件只能停用")
+        await this.stop(id)
+        this.db.run("DELETE FROM plugins WHERE id=?", [id])
+        this.definitions.delete(id)
+        this.errors.delete(id)
+        await rm(join(this.packages.root, id), { recursive: true, force: true })
+      }),
+  }
+  asset(id: string, revision: string, path: string) {
+    const d = this.find(id)
+    check(
+      d.digest && this.live.get(id)?.revision === revision && Object.hasOwn(d.manifest.files, path),
+      "资源不存在",
+    )
+    return Bun.file(join(this.packages.path(id, d.digest), path))
+  }
+  async action(id: string, name: string, body: unknown, signal: AbortSignal) {
+    const s = this.live.get(id),
+      fn = s?.actions.get(name)
+    check(s?.ready && fn, "插件操作不可用")
+    const combined = AbortSignal.any([s.stop.signal, signal, AbortSignal.timeout(30000)])
+    return untilAbort(Promise.resolve(fn(body, combined)), combined)
+  }
+}

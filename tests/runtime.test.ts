@@ -1,0 +1,121 @@
+import { test, expect, afterEach } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Runtime, type Builtin } from "../src/runtime"
+import { Packages, sha, sourceURL, validate } from "../src/packages"
+import type { Context, Incoming, Outgoing } from "../src/sdk"
+
+const base = {
+  api: 1 as const,
+  id: "test",
+  name: "Test",
+  version: "1.0.0",
+  description: "",
+  files: {},
+}
+const dirs: string[] = []
+function temp() {
+  const dir = mkdtempSync(join(tmpdir(), "pi-test-"))
+  dirs.push(dir)
+  return dir
+}
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+const builtin = (id: string, setup: (c: Context) => void): Builtin => ({
+  manifest: { ...base, id },
+  enabled: true,
+  plugin: { setup },
+})
+test("independent adapter, middleware, responder and provider", async () => {
+  let receive!: (msg: Omit<Incoming, "bot">) => Promise<void>
+  const sent: Outgoing[] = []
+  const app = new Runtime(temp(), [
+    builtin("adapter", (c) => {
+      receive = c.bot("tg", (m) => {
+        sent.push(m)
+      })
+    }),
+    builtin("router", (c) =>
+      c.on("bot.message", async (m, { signal }) => {
+        const answer = await c.request(
+          "model.generate",
+          { model: "demo/x", messages: [{ role: "user", content: m.text }] },
+          signal,
+        )
+        await m.reply(answer, { quote: true })
+        await m.reply("done")
+      }),
+    ),
+    builtin("middleware", (c) =>
+      c.use("model.generate", (v, next) => next({ ...v, model: "demo/y" })),
+    ),
+    builtin("provider", (c) =>
+      c.provider("demo", ["y"], (m) => m.model + ":" + m.messages[0]?.content),
+    ),
+  ])
+  await app.start()
+  await receive({ channel: "a", thread: "b", author: "c", id: "100", text: "hi" })
+  expect(sent[0]).toEqual({ channel: "a", bot: "tg", thread: "b", quote: "100", text: "demo/y:hi" })
+  expect(sent[1]?.quote).toBeUndefined()
+  await app.plugins.disable("provider")
+  expect(app.models()).toEqual([])
+  await app.close()
+})
+test("plugin can install, reload, update, roll back, disable and uninstall another bundle", async () => {
+  const root = temp(),
+    url = "https://raw.githubusercontent.com/org/repo/main/manifest.json"
+  const encode = (s: string) => new TextEncoder().encode(s)
+  const build = (v: number) =>
+    encode(
+      `export default {setup(c){c.set("n",(c.get("n")||0)+1);c.provider("hot",["v${v}"],()=>String(c.get("n")));c.ui({id:"p",slot:"page",title:"test"})}}`,
+    )
+  let js = build(1)
+  const packages = new Packages(join(root, "packages"), async (u) =>
+    u.pathname.endsWith(".json")
+      ? encode(JSON.stringify({ ...base, files: { "plugin.js": sha(js) } }))
+      : js,
+  )
+  let ctx!: Context
+  let app = new Runtime(
+    root,
+    [
+      builtin("manager", (c) => {
+        ctx = c
+      }),
+    ],
+    packages,
+  )
+  await app.start()
+  const p = ctx.plugins
+  await p.install(url)
+  expect(app.models()).toEqual([])
+  await p.enable("test")
+  expect(app.models()).toEqual(["hot/v1"])
+  await p.reload("test")
+  expect(await ctx.request("model.generate", { model: "hot/v1", messages: [] })).toBe("2")
+  const previous = await p.preview(url)
+  js = build(2)
+  await expect(p.update("test", url, previous.digest)).rejects.toThrow("清单")
+  await p.update("test")
+  expect(app.models()).toEqual(["hot/v2"])
+  js = encode('export default {setup(){throw Error("oops")}}')
+  await expect(p.update("test")).rejects.toThrow("oops")
+  expect(app.models()).toEqual(["hot/v2"])
+  await app.close()
+  app = new Runtime(root, [], packages)
+  await app.start()
+  expect(app.models()).toEqual(["hot/v2"])
+  await app.plugins.disable("test")
+  expect(app.plugins.list()[0]?.extensions).toEqual([])
+  await app.plugins.uninstall("test")
+  expect(app.plugins.list()).toEqual([])
+  await app.close()
+})
+test("reject unsafe paths and untrusted hosts", () => {
+  expect(() => sourceURL("https://127.0.0.1/a/b/c/manifest.json")).toThrow()
+  expect(() =>
+    validate({ ...base, files: { "plugin.js": "a".repeat(64), "assets/../x": "b".repeat(64) } }),
+  ).toThrow()
+})

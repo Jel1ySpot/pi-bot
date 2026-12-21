@@ -51,6 +51,7 @@ export type Extension = {
   slot: "page" | "chat.header" | "chat.composer" | "chat.message"
 }
 export interface Context {
+  readonly plugins: PluginManager
   readonly id: string
   readonly signal: AbortSignal
   readonly config: Readonly<Record<string, string>>
@@ -68,6 +69,30 @@ export interface Context {
   ui(extension: Extension): void
   action(name: string, fn: (body: unknown, signal: AbortSignal) => Maybe<unknown>): void
   dispose(fn: () => Maybe<void>): void
+}
+export type PluginInfo = {
+  manifest: Manifest
+  source?: string
+  enabled: boolean
+  running: boolean
+  error?: string
+  revision?: string
+  values: Record<string, string>
+  configured: string[]
+  extensions: Extension[]
+  providers: string[]
+  bots: string[]
+}
+export interface PluginManager {
+  list(): PluginInfo[]
+  preview(url: string): Promise<{ manifest: Manifest; digest: string }>
+  install(url: string, digest?: string): Promise<void>
+  update(id: string, url?: string, digest?: string): Promise<void>
+  enable(id: string): Promise<void>
+  disable(id: string): Promise<void>
+  reload(id: string): Promise<void>
+  configure(id: string, values: Record<string, string>): Promise<void>
+  uninstall(id: string): Promise<void>
 }
 export interface Plugin {
   setup?(ctx: Context): Maybe<void>
