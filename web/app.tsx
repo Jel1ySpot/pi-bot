@@ -139,10 +139,25 @@ function App() {
   }
   useEffect(() => {
     refresh().catch(showError)
+    const watch = new AbortController()
+    async function listen() {
+      while (!watch.signal.aborted) {
+        try {
+          await client.watchPlugins(() => refresh().catch(showError), watch.signal)
+        } catch {
+          /* reconnect after a restart */
+        }
+        if (!watch.signal.aborted) await new Promise((resolve) => setTimeout(resolve, 3000))
+      }
+    }
+    void listen()
     const timer = setInterval(() => {
       if (!document.hidden) refresh().catch(showError)
     }, 5000)
-    return () => clearInterval(timer)
+    return () => {
+      watch.abort()
+      clearInterval(timer)
+    }
   }, [])
   useEffect(() => {
     if (tab.includes("/") && !active) go("chat")

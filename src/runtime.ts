@@ -9,7 +9,8 @@ import { Bus, untilAbort } from "./bus"
 import { createMemory } from "./memory"
 import { PluginScheduler } from "./scheduler"
 import { Chat } from "./chat"
-import { Packages, identifier, check, sha } from "./packages"
+import { Packages, identifier, check, sha, validate } from "./packages"
+import { randomBytes, timingSafeEqual } from "node:crypto"
 import { Database } from "bun:sqlite"
 import { join, resolve } from "node:path"
 import { mkdirSync } from "node:fs"
@@ -17,6 +18,7 @@ import { rm } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 
 type Definition = {
+  development?: { hash?: string; updatedAt?: number }
   dynamic?: Settings
   manifest: Manifest
   source?: string
@@ -59,6 +61,8 @@ export class Runtime {
   private errors = new Map<string, string>()
   private builtins = new Map<string, Plugin>()
   private busy = new Set<string>()
+  private watchers = new Set<() => void>()
+  private shutdown = new AbortController()
   readonly root: string
   private closing = false
   private started = false
@@ -112,7 +116,7 @@ export class Runtime {
       .query<{ definition: string }, []>("SELECT definition FROM plugins")
       .all()) {
       const def: Definition = JSON.parse(row.definition)
-      if (def.source) this.definitions.set(def.manifest.id, def)
+      if (def.source || def.development) this.definitions.set(def.manifest.id, def)
     }
     for (const { manifest, plugin, enabled, previousId } of builtins) {
       check(!this.definitions.has(manifest.id), "内置插件 ID 与现有插件冲突：" + manifest.id)
@@ -122,7 +126,7 @@ export class Runtime {
           .get(previousId)
         if (legacy) {
           const old: Definition = JSON.parse(legacy.definition)
-          if (!old.source) {
+          if (!old.source && !old.development) {
             const migrated: Definition = {
               manifest,
               enabled: old.enabled,
@@ -169,6 +173,7 @@ export class Runtime {
   }
   async close() {
     this.closing = true
+    this.shutdown.abort()
     while (this.busy.size) await Bun.sleep(10)
     await this.appEvent("app.stopping")
     await this.chat.close()
@@ -182,6 +187,29 @@ export class Runtime {
   client(origin: string, signal: AbortSignal) {
     return localClient(
       {
+        watchPlugins: (notify, signal) =>
+          new Promise<void>((resolve, reject) => {
+            if (signal.aborted || this.closing) return resolve()
+            signal = AbortSignal.any([signal, this.shutdown.signal])
+            const listener = () => {
+              try {
+                notify()
+              } catch (e) {
+                this.watchers.delete(listener)
+                reject(e)
+              }
+            }
+            this.watchers.add(listener)
+            signal.addEventListener(
+              "abort",
+              () => {
+                this.watchers.delete(listener)
+                resolve()
+              },
+              { once: true },
+            )
+            listener()
+          }),
         capabilities: () => {
           const active = [...this.live.values()].filter((s) => s.ready)
           return structuredClone({
@@ -336,6 +364,7 @@ export class Runtime {
       manifest: { id },
       digest,
     } = def
+    check(!def.development || digest, "请先通过 Vite 同步插件")
     const scope = new Scope()
     await this.notify("plugin.starting", def, reason)
     this.live.set(id, scope)
@@ -369,11 +398,13 @@ export class Runtime {
     await old.close()
     await this.notify("plugin.stopped", def, reason)
   }
-  private async lock(id: string, fn: () => Promise<void>) {
+  private async lock<T>(id: string, fn: () => Promise<T>) {
     check(!this.closing && !this.busy.has(id), "插件正在变更，请稍后重试")
     this.busy.add(id)
     try {
-      await fn()
+      const result = await fn()
+      if (this.started) for (const notify of [...this.watchers]) notify()
+      return result
     } finally {
       this.busy.delete(id)
     }
@@ -429,29 +460,37 @@ export class Runtime {
       const old = this.definitions.get(id)
       check(update ? old?.source : !old, "插件已存在或不支持更新")
       await this.packages.stage(source, manifest, digest)
-      const dynamic = Object.fromEntries(
-        Object.entries(old?.dynamic ?? {}).filter(
-          ([key]) => !Object.hasOwn(manifest.settings ?? {}, key),
-        ),
-      )
-      const config = migrateValues(
-        { ...old?.manifest.settings, ...old?.dynamic },
-        { ...manifest.settings, ...dynamic },
-        old?.config ?? {},
-      )
-      await this.replace(
-        {
-          manifest,
-          digest,
-          source,
-          enabled: old?.enabled ?? false,
-          config,
-          dynamic,
-          salt: crypto.randomUUID(),
-        },
-        old ? "update" : "install",
-      )
+      await this.applyBundle(manifest, digest, old, { source })
     })
+  }
+  private async applyBundle(
+    manifest: Manifest,
+    digest: string,
+    old: Definition | undefined,
+    origin: Pick<Definition, "development" | "source">,
+  ) {
+    const dynamic = Object.fromEntries(
+      Object.entries(old?.dynamic ?? {}).filter(
+        ([key]) => !Object.hasOwn(manifest.settings ?? {}, key),
+      ),
+    )
+    const config = migrateValues(
+      { ...old?.manifest.settings, ...old?.dynamic },
+      { ...manifest.settings, ...dynamic },
+      old?.config ?? {},
+    )
+    await this.replace(
+      {
+        manifest,
+        digest,
+        ...origin,
+        enabled: old?.development && !old.digest ? true : (old?.enabled ?? false),
+        config,
+        dynamic,
+        salt: crypto.randomUUID(),
+      },
+      old ? "update" : "install",
+    )
   }
   private async changeSettings(id: string, values: Values | null, expected?: string) {
     await this.lock(id, async () => {
@@ -526,11 +565,110 @@ export class Runtime {
     },
     reset: (id, revision) => this.changeSettings(id, null, revision),
   }
+  private async issue(id: string, name?: string) {
+    return this.lock(id, async () => {
+      const old = this.definitions.get(id)
+      check(identifier.test(id) && !this.builtins.has(id), "插件 ID 不可用")
+      const token = randomBytes(32).toString("base64url")
+      const hash = sha(Buffer.from(token))
+      if (name !== undefined) {
+        check(!old, "插件 ID 已存在：" + id)
+        await this.replace(
+          {
+            manifest: {
+              id,
+              name,
+              api: 1,
+              version: "0.0.0",
+              description: "等待 Vite 首次同步",
+              files: {},
+            },
+            development: { hash },
+            enabled: false,
+            config: {},
+          },
+          "install",
+        )
+      } else {
+        check(old?.development, "仅支持开发插件")
+        this.saveKey(old, hash)
+      }
+      return { id, token }
+    })
+  }
+  private saveKey(old: Definition, hash?: string) {
+    const def = { ...old, development: { ...old.development, hash } }
+    this.db.run("UPDATE plugins SET definition=? WHERE id=?", [
+      JSON.stringify(def),
+      old.manifest.id,
+    ])
+    this.definitions.set(old.manifest.id, def)
+  }
   plugins: PluginManager = {
+    develop: async (name) => {
+      check(
+        typeof name === "string" && name.trim() && name.trim().length <= 80,
+        "请输入 1 至 80 个字符的插件名",
+      )
+      const slug = name.trim().toLowerCase().replace(/\s+/g, "-")
+      return this.issue(
+        identifier.test(slug) ? slug : "dev-" + crypto.randomUUID().slice(0, 10),
+        name.trim(),
+      )
+    },
+    rotateToken: (id) => this.issue(id),
+    revokeToken: (id) =>
+      this.lock(id, async () => {
+        const def = this.find(id)
+        check(def.development, "仅支持开发插件")
+        this.saveKey(def)
+      }),
+    push: async (token, build) => {
+      check(typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token), "开发令牌无效")
+      const { manifest, files } = structuredClone(build)
+      validate(manifest)
+      const id = manifest.id
+      return this.lock(id, async () => {
+        const old = this.definitions.get(id)
+        const hash = old?.development?.hash
+        check(
+          old &&
+            hash &&
+            timingSafeEqual(Buffer.from(hash, "hex"), Buffer.from(sha(Buffer.from(token)), "hex")),
+          "开发令牌无效或与插件不匹配",
+        )
+        const encoded = Buffer.from(JSON.stringify(manifest))
+        check(
+          encoded.length <= 65536 &&
+            files &&
+            Object.keys(files).length === Object.keys(manifest.files).length,
+          "开发包大小或文件数无效",
+        )
+        const digest = sha(encoded)
+        await this.packages.store(manifest, digest, async (file) => {
+          const data = files[file]
+          check(data instanceof Uint8Array, "开发包缺少文件：" + file)
+          return data
+        })
+        try {
+          await this.applyBundle(manifest, digest, old, {
+            development: { hash, updatedAt: Date.now() },
+          })
+        } finally {
+          // Keep only the active build, including the previous one after a failed reload.
+          const unused = this.definitions.get(id)?.digest === digest ? old.digest : digest
+          if (unused && unused !== this.definitions.get(id)?.digest)
+            await rm(this.packages.path(id, unused), { recursive: true, force: true }).catch(() =>
+              console.warn("开发版本清理失败", id),
+            )
+        }
+        return { id, digest, running: !!this.live.get(id)?.ready }
+      })
+    },
     list: () =>
       structuredClone(
         [...this.definitions.values()].map(
-          ({ manifest: raw, source, enabled, config, dynamic, salt }): PluginInfo => {
+          ({ manifest: raw, source, enabled, config, dynamic, salt, development }): PluginInfo => {
             const manifest =
               dynamic && Object.keys(dynamic).length
                 ? { ...raw, settings: { ...raw.settings, ...dynamic } }
@@ -541,6 +679,9 @@ export class Runtime {
             return {
               manifest,
               source,
+              development: development
+                ? { authorized: !!development.hash, updatedAt: development.updatedAt }
+                : undefined,
               enabled,
               running: s?.ready ?? false,
               error: this.errors.get(id),
@@ -576,7 +717,7 @@ export class Runtime {
     uninstall: (id) =>
       this.lock(id, async () => {
         const def = this.find(id)
-        check(def.source, "内置插件只能停用")
+        check(def.source || def.development, "内置插件只能停用")
         await this.stop(id, "uninstall")
         this.db.transaction(() => {
           this.db.run("DELETE FROM plugins WHERE id=?", [id])

@@ -48,6 +48,18 @@ export function httpClient(base = "/api/"): Client {
     }
   }
   return {
+    async watchPlugins(onChange, signal) {
+      try {
+        const reader = (await post("watch", {}, signal)).body!.getReader()
+        try {
+          while (!(await reader.read()).done) onChange()
+        } finally {
+          await reader.cancel()
+        }
+      } catch (e) {
+        if (!signal.aborted) throw e
+      }
+    },
     capabilities: () => json("capabilities"),
     state: () => json("state"),
     models: () => json("models"),
@@ -62,6 +74,23 @@ export function httpClient(base = "/api/"): Client {
       delete: (id) => run("delete", { id }),
     },
     plugins: {
+      develop: (name) => json("dev/create", { name }),
+      rotateToken: (id) => json("dev/rotate", { id }),
+      revokeToken: (id) => run("dev/revoke", { id }),
+      async push(token, { manifest, files }) {
+        const body = new FormData()
+        body.set("manifest", JSON.stringify(manifest))
+        for (const [file, bytes] of Object.entries(files))
+          body.set(file, new Blob([new Uint8Array(bytes)]), file)
+        const res = await fetch(base + "dev/push", {
+          method: "POST",
+          headers: { "X-Pi": "1", Authorization: "Bearer " + token },
+          redirect: "error",
+          body,
+        })
+        if (!res.ok) throw Error((await res.json()).error ?? "同步失败")
+        return res.json()
+      },
       list: () => json("plugins"),
       preview: (url) => json("preview", { url }),
       async install(url, digest) {

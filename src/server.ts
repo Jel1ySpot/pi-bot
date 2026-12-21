@@ -36,7 +36,7 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
-    maxRequestBodySize: 512 * 1024,
+    maxRequestBodySize: 17 * 1024 * 1024,
     idleTimeout: 60,
     async fetch(req, server) {
       const url = new URL(req.url),
@@ -50,7 +50,7 @@ export async function serve(path: string, port = 3210, packages?: Packages) {
       try {
         if (req.method === "POST" && url.pathname.startsWith("/api/")) {
           const route = url.pathname.slice(5)
-          if (route === "send") server.timeout(req, 0)
+          if (route === "send" || route === "watch") server.timeout(req, 0)
           return await handleApi(runtime.client("$http", req.signal), route, req)
         }
         if (req.method === "GET") {

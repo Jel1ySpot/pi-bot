@@ -87,13 +87,20 @@ export class Packages {
     return join(this.root, id, digest)
   }
   async stage(source: string, m: Manifest, digest: string) {
+    return this.store(m, digest, (file, left) => this.read(new URL(file, sourceURL(source)), left))
+  }
+  async store(
+    m: Manifest,
+    digest: string,
+    read: (path: string, limit: number) => Promise<Uint8Array>,
+  ) {
     const dir = this.path(m.id, digest)
     const tmp = dir + "-" + crypto.randomUUID()
     await mkdir(tmp, { recursive: true })
     try {
       let left = 16 * 1024 * 1024
       for (const [file, expected] of Object.entries(m.files)) {
-        const bytes = await this.read(new URL(file, sourceURL(source)), left)
+        const bytes = await read(file, left)
         left -= bytes.length
         check(left >= 0 && sha(bytes) === expected, file + " 校验失败")
         await Bun.write(join(tmp, file), bytes, { createPath: true })

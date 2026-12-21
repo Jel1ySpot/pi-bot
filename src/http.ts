@@ -47,9 +47,28 @@ async function stream(run: (options: ChatOptions) => Promise<Reply>) {
 
 /** Fixed allowlist. No dynamic lookup of arbitrary properties on the host. */
 export async function handleApi(client: Client, route: string, req: Request) {
-  if (req.headers.get("x-pi") !== "1" || req.headers.get("content-type") !== "application/json")
-    throw Error("无效请求")
-  const b = (await req.json()) as Record<string, any>
+  if (req.headers.get("x-pi") !== "1") throw Error("无效请求")
+  if (route === "dev/push") {
+    const token = req.headers.get("authorization")?.match(/^Bearer ([\w-]{43})$/)?.[1]
+    if (!token) throw Error("缺少开发令牌")
+    const form = await req.formData()
+    const meta = form.get("manifest")
+    if (typeof meta !== "string" || meta.length > 65536 || form.getAll("manifest").length !== 1)
+      throw Error("开发清单无效")
+    const files: Record<string, Uint8Array> = Object.create(null)
+    for (const [path, file] of form) {
+      if (path === "manifest") continue
+      if (typeof file === "string" || Object.hasOwn(files, path)) throw Error("开发包文件无效")
+      files[path] = new Uint8Array(await file.arrayBuffer())
+    }
+    return Response.json(await client.plugins.push(token, { manifest: JSON.parse(meta), files }), {
+      headers: { "Cache-Control": "no-store" },
+    })
+  }
+  if (req.headers.get("content-type") !== "application/json") throw Error("无效请求")
+  const data = await req.bytes()
+  if (data.length > 512 * 1024) throw Error("请求过大")
+  const b = JSON.parse(new TextDecoder().decode(data)) as Record<string, any>
   if (
     (route === "install" || route === "update") &&
     (typeof b.digest !== "string" || typeof b.url !== "string")
@@ -62,6 +81,40 @@ export async function handleApi(client: Client, route: string, req: Request) {
       headers: { "Cache-Control": "no-store" },
     })
   switch (route) {
+    case "dev/create":
+      return json(await plugins.develop(b.name))
+    case "dev/rotate":
+      return json(await plugins.rotateToken(id))
+    case "dev/revoke":
+      return json(await plugins.revokeToken(id))
+    case "watch": {
+      const cancel = new AbortController()
+      const signal = AbortSignal.any([req.signal, cancel.signal])
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          const write = () => {
+            if (!signal.aborted && controller.desiredSize !== null && controller.desiredSize > 0)
+              controller.enqueue(Uint8Array.of(10))
+          }
+          void client.watchPlugins(write, signal).then(
+            () => {
+              if (!signal.aborted && controller.desiredSize !== null) controller.close()
+            },
+            (err) => controller.error(err),
+          )
+        },
+        cancel() {
+          cancel.abort()
+        },
+      })
+      return new Response(body, {
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Cache-Control": "no-store",
+          "X-Accel-Buffering": "no",
+        },
+      })
+    }
     case "capabilities":
       return json(await client.capabilities())
     case "state":

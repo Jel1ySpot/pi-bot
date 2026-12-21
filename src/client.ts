@@ -1,6 +1,7 @@
 import type { ChatManager, Client, PluginManager, SettingsManager, Snapshot } from "./sdk"
 
 type Services = {
+  watchPlugins: Client["watchPlugins"]
   capabilities(): import("./sdk").Capabilities
   chat: ChatManager
   plugins: PluginManager
@@ -20,6 +21,8 @@ export function localClient(services: Services, signal: AbortSignal): Client {
   }
   const { chat, plugins, settings } = services
   return {
+    watchPlugins: (onChange, caller) =>
+      services.watchPlugins(onChange, AbortSignal.any([signal, caller])),
     capabilities: bind(services.capabilities),
     state: bind(() => ({
       plugins: plugins.list(),
@@ -42,6 +45,10 @@ export function localClient(services: Services, signal: AbortSignal): Client {
       delete: bind(chat.delete),
     },
     plugins: {
+      develop: bind(plugins.develop),
+      rotateToken: bind(plugins.rotateToken),
+      revokeToken: bind(plugins.revokeToken),
+      push: bind(plugins.push),
       list: bind(plugins.list),
       preview: bind(plugins.preview),
       install: bind(plugins.install),

@@ -229,6 +229,7 @@ export type Snapshot = {
 }
 /** The same asynchronous contract is available in-process and over a transport. */
 export interface Client {
+  watchPlugins(onChange: () => void, signal: AbortSignal): Promise<void>
   capabilities(): Promise<Capabilities>
   state(): Promise<Snapshot>
   models(): Promise<string[]>
@@ -284,6 +285,7 @@ export interface Context {
   dispose(fn: () => Maybe<void>): void
 }
 export type PluginInfo = {
+  development?: { authorized: boolean; updatedAt?: number }
   manifest: Manifest
   source?: string
   enabled: boolean
@@ -297,7 +299,14 @@ export type PluginInfo = {
   providers: string[]
   bots: string[]
 }
+export type DevelopmentKey = { id: string; token: string }
+export type DevelopmentBuild = { manifest: Manifest; files: Record<string, Uint8Array> }
+export type SyncResult = { id: string; digest: string; running: boolean }
 export interface PluginManager {
+  develop(name: string): Promise<DevelopmentKey>
+  rotateToken(id: string): Promise<DevelopmentKey>
+  revokeToken(id: string): Promise<void>
+  push(token: string, build: DevelopmentBuild): Promise<SyncResult>
   list(): PluginInfo[]
   preview(url: string): Promise<{ manifest: Manifest; digest: string }>
   install(url: string, digest?: string): Promise<void>
