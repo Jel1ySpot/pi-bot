@@ -1,5 +1,6 @@
 import { handleApi } from "./http"
 import { access, unauthorized } from "./auth"
+import { mcpServer } from "./mcp-server"
 import { initializer } from "./scaffold"
 import { join, resolve } from "node:path"
 import { Runtime } from "./runtime"
@@ -12,6 +13,7 @@ export async function serve(path: string, port = 3210, packages?: Packages, key?
     path,
     [
       ...builtins,
+      mcpServer,
       {
         manifest: {
           api: 1,
@@ -39,7 +41,8 @@ export async function serve(path: string, port = 3210, packages?: Packages, key?
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
-    maxRequestBodySize: 17 * 1024 * 1024,
+    // A 16 MiB development build expands to about 22 MiB in a Base64 MCP call.
+    maxRequestBodySize: 24 * 1024 * 1024,
     idleTimeout: 60,
     async fetch(req, server) {
       const url = new URL(req.url),
