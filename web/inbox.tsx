@@ -440,8 +440,7 @@ function Conversation({
         )}
         <Tools
           status={status}
-          call={call}
-          address={address}
+          loadMembers={() => call("members", address)}
           draft={draft}
           edit={edit}
           disabled={busy || working}

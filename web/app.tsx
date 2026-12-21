@@ -20,7 +20,6 @@ import {
   RefreshCw,
   PenLine,
   Trash2,
-  Paperclip,
   CodeXml,
   Lightbulb,
   Languages,
@@ -35,7 +34,9 @@ import {
 import { client, type State, extensionList, session } from "./api"
 import { Mount } from "./extensions"
 import { Admin } from "./admin"
-import type { Turn, Thread } from "../src/sdk"
+import { h, type Segment, type Turn, type Thread } from "../src/sdk"
+import { Piece, Tools } from "./segments"
+import { wavRecording } from "./recording"
 
 function Bot({ large = false }: { large?: boolean }) {
   return (
@@ -102,6 +103,8 @@ function App() {
   const [thread, select] = useState("")
   const [turns, show] = useState<Turn[]>([])
   const [draft, write] = useState("")
+  const [parts, setParts] = useState<Segment[]>([])
+  const [reading, setReading] = useState(false)
   const [query, search] = useState("")
   const [pending, busy] = useState(false)
   const [loading, load] = useState(false)
@@ -218,12 +221,13 @@ function App() {
     if (innerWidth <= 760) toggle(false)
   }
   async function change(id = "") {
-    if (pending) return
+    if (pending || reading) return
     navigate("chat")
     current.current = id
     select(id)
     show([])
     write("")
+    setParts([])
     load(!!id)
     pinned.current = true
     setAway(false)
@@ -256,7 +260,8 @@ function App() {
     requestAnimationFrame(() => input.current?.focus())
   }
   async function send(retry = false) {
-    if (pending || loading || !selected || (!retry && !draft.trim())) return
+    if (pending || reading || loading || !selected || (!retry && !draft.trim() && !parts.length))
+      return
     const id = thread || crypto.randomUUID()
     const text = draft.trim()
     const placeholder: Turn = {
@@ -273,6 +278,8 @@ function App() {
     pinned.current = true
     let started = false
     try {
+      const rich =
+        !retry && parts.length ? h.message([...parts, ...(text ? [h.text(text)] : [])]) : undefined
       const prefix: Turn[] = retry
         ? turns.slice(0, -1)
         : [
@@ -281,7 +288,8 @@ function App() {
               ...placeholder,
               id: crypto.randomUUID(),
               role: "user",
-              content: text,
+              content: rich?.text ?? text,
+              segments: rich?.segments,
               status: "complete",
             },
           ]
@@ -293,7 +301,10 @@ function App() {
           started = true
           current.current = id
           select(id)
-          if (!retry) write("")
+          if (!retry) {
+            write("")
+            setParts([])
+          }
           show([...prefix, placeholder])
         },
         delta(chunk: string) {
@@ -303,7 +314,7 @@ function App() {
       }
       const { turn } = await (retry
         ? client.chat.retry(id, options)
-        : client.chat.send(text, options))
+        : client.chat.send(rich ?? text, options))
       show([...prefix, turn])
     } catch (e) {
       showError(e)
@@ -511,7 +522,13 @@ function App() {
                         </strong>
                       )}
                       <div className="body">
-                        {m.role === "user" || m.status === "pending" ? (
+                        {m.role === "user" && m.segments?.length ? (
+                          <div className="plain">
+                            {m.segments.map((part, i) => (
+                              <Piece key={i} part={part} />
+                            ))}
+                          </div>
+                        ) : m.role === "user" || m.status === "pending" ? (
                           <div className="plain">{m.content || "生成中…"}</div>
                         ) : (
                           <Markdown
@@ -564,8 +581,22 @@ function App() {
                 </button>
               )}
               <div className="box">
+                <Tools
+                  encodeRecording={wavRecording}
+                  status={{ contacts: false, segments: ["image", "audio", "video", "file"] }}
+                  draft={{ text: draft, parts }}
+                  edit={(value) => {
+                    write(value.text)
+                    setParts(value.parts)
+                  }}
+                  editor={input}
+                  disabled={pending || reading || loading}
+                  working={setReading}
+                  fail={report}
+                />
                 <textarea
                   ref={input}
+                  disabled={reading}
                   rows={2}
                   value={draft}
                   maxLength={64000}
@@ -602,8 +633,12 @@ function App() {
                       insert(text)
                     }}
                   />
-                  <button title="插入文本文件" onClick={() => upload.current?.click()}>
-                    <Paperclip />
+                  <button
+                    disabled={reading}
+                    title="插入文本文件"
+                    onClick={() => upload.current?.click()}
+                  >
+                    <FileText />
                   </button>
                   {slots("chat.composer")}
                   <div className="grow" />
@@ -620,7 +655,7 @@ function App() {
                     <button
                       className="send"
                       title="发送"
-                      disabled={!draft.trim() || !selected || loading}
+                      disabled={(!draft.trim() && !parts.length) || !selected || loading || reading}
                       onClick={() => send()}
                     >
                       <ArrowUp />

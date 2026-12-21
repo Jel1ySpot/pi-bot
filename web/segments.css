@@ -14,6 +14,26 @@
   flex-wrap: wrap;
   margin: -4px 0 2px;
 }
+.compose .box {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.compose .ibParts,
+.compose .box > textarea {
+  grid-column: 1 / -1;
+}
+.compose .ibParts {
+  margin: -4px 0 5px;
+}
+.compose .ibRichTools {
+  grid-row: 3;
+  margin: 0;
+}
+.compose .box > .line {
+  grid-row: 3;
+  flex-wrap: wrap;
+}
 .ibRichTools > label,
 .ibRichTools > button,
 .ibPopup button,

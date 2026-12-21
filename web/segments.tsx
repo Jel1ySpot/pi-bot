@@ -165,7 +165,7 @@ function Extra({
     </details>
   )
 }
-function Piece({
+export function Piece({
   part,
   load,
   expand,
@@ -228,8 +228,8 @@ function read(file: File, type: MediaKind): Promise<MediaSegment> {
 }
 export function Tools({
   status,
-  call,
-  address,
+  loadMembers,
+  encodeRecording,
   draft,
   edit,
   disabled,
@@ -238,8 +238,8 @@ export function Tools({
   working,
 }: {
   status?: BotStatus
-  call: Call
-  address: Address
+  loadMembers?: () => Promise<Member[]>
+  encodeRecording?: (recording: File) => Promise<File>
   draft: Draft
   edit: (draft: Draft) => void
   disabled: boolean
@@ -271,15 +271,16 @@ export function Tools({
       fail(String(e))
     }
   }
-  async function upload(file: File, type: MediaKind) {
+  async function upload(file: File, type: MediaKind, recorded = false) {
     working(true)
     try {
+      if (recorded && encodeRecording) file = await encodeRecording(file)
       const part = await read(file, type)
       if (alive.current) append(part)
     } catch (e) {
-      fail(String(e))
+      if (alive.current) fail(String(e))
     } finally {
-      working(false)
+      if (alive.current) working(false)
     }
   }
   useEffect(() => {
@@ -299,6 +300,7 @@ export function Tools({
     return () => {
       alive.current = false
       recorder.current?.stream.getTracks().forEach((t) => t.stop())
+      working(false)
     }
   }, [])
   async function mic() {
@@ -328,7 +330,7 @@ export function Tools({
         if (!alive.current) return
         record(false)
         const mime = device.mimeType.split(";")[0] || "audio/webm"
-        void upload(new File(chunks, "语音." + mime.split("/")[1], { type: mime }), "audio")
+        void upload(new File(chunks, "语音." + mime.split("/")[1], { type: mime }), "audio", true)
       }
       device.start()
       record(true)
@@ -342,8 +344,8 @@ export function Tools({
   function toggle(key: string) {
     open(menu === key ? "" : key)
     search("")
-    if (key === "at" && menu !== key && status?.members)
-      call<Member[]>("members", address)
+    if (key === "at" && menu !== key && status?.members && loadMembers)
+      loadMembers()
         .then(list)
         .catch(() => fail("无法获取成员，可直接输入 ID"))
   }
