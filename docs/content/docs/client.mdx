@@ -23,6 +23,22 @@ export async function ask(client: Client, text: string) {
 
 在服务端传入 `ctx.client`，无需启动 WebUI。浏览器传入 `api.client`，HTTP 适配器负责流式传输。调用 `chat.send` 会创建或更新持久化聊天记录。仅需要模型输出时，服务端插件可直接 `ctx.request("model.generate", request, signal)`。
 
+## HTTP 与 MCP 鉴权
+
+工作台登录后自动携带会话。独立程序可用 `httpClient("http://127.0.0.1:3210/api/", key)`，请求会附带 `Authorization: Bearer <访问密钥>`。直接调用 JSON API 还需发送 `X-Pi: 1` 和 `Content-Type: application/json`。不要把密钥放在 URL 中。
+
+内置「MCP 服务端」插件 `mcp-server` 随 HTTP 服务默认启用，可以单独停用。客户端选择 Streamable HTTP，地址填 `http://127.0.0.1:3210/mcp`，Bearer Token 填[工作台访问密钥](/docs/start)。每次请求都需携带 Bearer 凭据。此服务允许管理插件、推送并运行代码、读取聊天历史、修改配置，只连接可信客户端。需要让 Pi Bot 调用外部工具时使用单独的 [MCP 客户端插件](/docs/capabilities)。
+
+连接后用 `tools/list` 获取完整参数结构。工具名与下文的 Client 方法对应，使用点号分组，例如 `chat.send` 和 `plugins.list`。结果位于 `structuredContent.result`，同时提供 JSON 文本。无返回值的操作返回 `{"ok":true}`。调用失败时检查 `isError`。
+
+| 调用示例 | 参数与结果 |
+| --- | --- |
+| `chat.send` | `{"text":"你好","model":"local/echo"}`。可选 `conversation`、`skills`、`tools` 与 `text` 同级。支持消息段输入。传入 MCP 进度令牌可接收开始通知和增量文本，最终返回完整回复 |
+| `chat.retry` | `{"id":"会话 ID"}`，可选模型、Skill 和工具参数同上 |
+| `call` | `{"plugin":"bot-inbox","action":"overview","payload":{}}` |
+| `watchPlugins` | 首次传 `{}` 获取 `cursor`，随后传 `{"cursor":"上次的值","timeoutMs":25000}` 等待变更。最多等待 30 秒。返回 `changed` 和最新 `cursor`，变更后重新读取插件列表并继续轮询 |
+| `plugins.push` | 提交 `token`、`manifest` 和 `files`，文件路径映射到标准 Base64 字符串。这里的 token 必须是目标插件的开发令牌 |
+
 ## 查询与管理
 
 | 方法 | 结果 |

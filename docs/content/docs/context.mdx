@@ -22,6 +22,22 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | `set(key, value)` | 同步持久化 JSON 可序列化值 |
 | `dispose(fn)` | 注册同步或异步清理回调 |
 | `plugins` | [插件管理器](/docs/manager) |
+| `route(method, path, handler)` | 在 setup 注册受宿主鉴权保护的 Web 路由 |
+
+## Web 路由
+
+```ts
+ctx.route("GET", "/example/models", async (request, client, signal) => {
+  const prefix = new URL(request.url).searchParams.get("prefix") ?? ""
+  const models = await client.models()
+  signal.throwIfAborted()
+  return Response.json(models.filter(id => id.startsWith(prefix)))
+})
+```
+
+用 `Authorization: Bearer <访问密钥>` 请求。工作台的同源 `fetch` 也可携带登录会话和 `X-Pi: 1`。宿主会去掉 Authorization 和 Cookie，再调用处理器。插件负责验证参数、限制输入并返回标准 Response。传入的 Client 和第三个参数 signal 会在连接断开或插件停止时取消。需要区分断线与停用时，使用 `request.signal` 观察连接。
+
+方法支持 GET、POST、PUT、PATCH、DELETE、HEAD、OPTIONS。按方法和绝对路径精确匹配，忽略查询串。路径首段仅用字母、数字、下划线和连字符，后续段可在首字符之后用点号。保留 `/api`、`/auth`、`/plugin`、`/npm` 及其子路径，`/mcp` 留给 MCP 服务端。建议以插件 ID 作为首段。重复注册会导致 setup 失败。路由只在插件就绪后可用，停用时移除，回滚时由恢复的实例重新注册。headless 模式不会启动 HTTP 服务。
 
 ## 分发接口
 

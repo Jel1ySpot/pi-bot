@@ -16,6 +16,9 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/runtime.ts` 可以直接构造、启动和关闭，不依赖 HTTP、React 或构建后的页面。`src/main.ts` 解析参数，`src/server.ts` 组装默认实例、监听回环地址并提供静态资源。禁止在核心服务中构造 HTTP 响应、读取 DOM 或维护页面路由。
 - `web/api.ts` 是前端接入点。组件通过 Client 调用业务操作。页面导航、主题、草稿、选中状态属于浏览器。插件通过 `ctx.ui` 声明扩展，`web/extensions.tsx` 按插件运行版本加载同一份 ESM 的 `mount`，切换时清理挂载点。浏览器可调用插件的 `action`，服务端必须校验参数。
 
+- `src/auth.ts` 在 HTTP 入口校验共享访问密钥，`PI_BOT_KEY` 优先，未配置时生成或读取数据目录的 `access.key`。禁止在日志、URL、快照和浏览器存储中写入访问密钥。WebUI 用密钥交换短期 HttpOnly 会话，独立 Client 用 Bearer。保留公开静态资源、初始化器和开发令牌独立鉴权的上传入口。
+- `ctx.route(method, path, handler)` 在 setup 注册精确路径。仅就绪作用域参与匹配，宿主先鉴权、删除凭据头，再传入 Request、绑定请求和作用域的 Client 与取消信号。默认启用的 HTTP 插件 `src/mcp-server.ts` 在 `/mcp` 提供 Streamable HTTP，要求 Bearer，覆盖完整 Client。新增 Client 方法时同步工具、参数校验与 `tests/mcp-server.test.ts`。连接外部服务的 `src/mcp.ts` 独立运行。
+
 ## 事件与消息流
 
 - `src/bus.ts` 为每个插件创建独立作用域。只有 setup 成功的监听器参与分发。`emit/on` 并行广播，所有监听器结束后汇总异常。`request/handle` 选择按注册顺序第一个接受数据的处理器。两者都先走 `use` 中间件，优先级高的在外层，`next(replacement?)` 最多调用一次。
