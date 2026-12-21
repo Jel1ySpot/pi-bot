@@ -1,0 +1,82 @@
+/** API v1. Use type-only imports so your plugin ships as one ESM bundle. */
+export type Message = { role: "system" | "user" | "assistant"; content: string }
+export type ModelRequest = {
+  model: string
+  messages: Message[]
+  options?: Record<string, unknown>
+  delta?: (text: string) => void
+}
+export type Address = { bot: string; channel: string; thread?: string }
+export type Incoming = Address & {
+  id: string
+  author: string
+  text: string
+  raw?: unknown
+}
+export type Outgoing = Address & { text: string; quote?: string }
+export type Received = Incoming & {
+  reply(text: string, options?: { quote?: boolean }): Promise<void>
+}
+export interface Events {
+  "bot.message": [Received, void]
+  "bot.send": [Outgoing, void]
+  "model.generate": [ModelRequest, string]
+  "chat.send": [ModelRequest & { conversation: string }, string]
+}
+export type Input<K extends string> = K extends keyof Events ? Events[K][0] : unknown
+export type Output<K extends string> = K extends keyof Events ? Events[K][1] : unknown
+export type Meta = { signal: AbortSignal; origin: string; id: string }
+export type Maybe<T> = T | Promise<T>
+export type Handler<K extends string> = (value: Input<K>, meta: Meta) => Maybe<Output<K>>
+export type Middleware<K extends string> = (
+  value: Input<K>,
+  next: (replacement?: Input<K>) => Promise<Output<K>>,
+  meta: Meta,
+) => Maybe<Output<K>>
+export type Field = { label: string; secret?: boolean; default?: string; required?: boolean }
+export type Settings = Record<string, Field>
+export type Manifest = {
+  api: 1
+  id: string
+  name: string
+  version: string
+  description: string
+  /** relative paths mapped to lowercase SHA-256 digests, including plugin.js */
+  files: Record<string, string>
+  settings?: Settings
+}
+export type Extension = {
+  id: string
+  title: string
+  slot: "page" | "chat.header" | "chat.composer" | "chat.message"
+}
+export interface Context {
+  readonly id: string
+  readonly signal: AbortSignal
+  readonly config: Readonly<Record<string, string>>
+  readonly dataPath: string
+  get<T>(key: string): T | undefined
+  set(key: string, value: unknown): void
+  on<K extends string>(event: K, fn: (data: Input<K>, meta: Meta) => Maybe<void>): void
+  handle<K extends string>(event: K, fn: Handler<K>, accepts?: (data: Input<K>) => boolean): void
+  use<K extends string>(event: K, fn: Middleware<K>, priority?: number): void
+  emit<K extends string>(event: K, data: Input<K>, signal?: AbortSignal): Promise<void>
+  request<K extends string>(event: K, data: Input<K>, signal?: AbortSignal): Promise<Output<K>>
+  models(): string[]
+  provider(name: string, models: string[], generate: Handler<"model.generate">): void
+  bot(id: string, send: Handler<"bot.send">): (message: Omit<Incoming, "bot">) => Promise<void>
+  ui(extension: Extension): void
+  action(name: string, fn: (body: unknown, signal: AbortSignal) => Maybe<unknown>): void
+  dispose(fn: () => Maybe<void>): void
+}
+export interface Plugin {
+  setup?(ctx: Context): Maybe<void>
+  mount?(root: HTMLElement, extension: Extension, api: BrowserAPI): void | (() => void)
+}
+export interface BrowserAPI {
+  asset(path: string): string
+  call<T>(action: string, payload?: unknown): Promise<T>
+  conversation?: string
+  message?: Message
+  insert(text: string): void
+}
