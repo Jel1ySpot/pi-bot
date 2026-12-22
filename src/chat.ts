@@ -3,6 +3,7 @@ import type { Message, ChatManager, ChatOptions, Thread, Turn, Context } from ".
 import { check } from "./packages"
 import { userMessage, type ChatInput } from "./sdk"
 import { resolveMessage } from "./multimodal"
+import { scopedRequest } from "./middleware"
 
 function decode<T extends Message>(row: T): T {
   if (typeof row.segments === "string") row.segments = JSON.parse(row.segments)
@@ -67,7 +68,7 @@ export class Chat {
         userMessage(text),
         retry,
         signal,
-        events.request,
+        scopedRequest(events.request, o.middleware),
         { skills: o.skills, tools: o.tools },
         o.delta,
         o.started,

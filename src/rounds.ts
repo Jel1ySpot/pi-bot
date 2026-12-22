@@ -1,4 +1,4 @@
-import type { Bus } from "./bus"
+import { protocolStage, type Bus } from "./bus"
 import type {
   CallResult,
   ContextDraft,
@@ -188,19 +188,19 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
 
   host.use(
     "model.generate",
-    async (req, next, { signal, origin }) => {
+    protocolStage<"model.generate">(async (req, next, { signal, origin }) => {
       const prepare = pipeline(req, origin)
       const first: PreparedRequest = await prepare(1, [], signal)
       if (first.tools?.length) first[nextRound] = prepare
       return next(first)
-    },
+    }),
     -10000,
   )
 
   // Third-party agents may call model.step directly, with their own tool definitions.
   host.use(
     "model.step",
-    async (step, next, { signal, origin }) => {
+    protocolStage<"model.step">(async (step, next, { signal, origin }) => {
       const { [prepared]: ready, ...req } = step as StepRequest & { [prepared]?: boolean }
       if (ready) return next(req)
       const supplied = new Map(req.definitions.map((def) => [def.id, def]))
@@ -230,7 +230,7 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
             }
           : undefined
       return next({ ...req, ...current, definitions, previous })
-    },
+    }),
     10000,
   )
 }

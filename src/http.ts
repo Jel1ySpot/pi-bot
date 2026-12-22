@@ -135,17 +135,18 @@ export async function handleApi(client: Client, route: string, req: Request) {
     case "stop":
       return json(await chat.stop(id))
     case "send":
-      return stream((options) =>
-        b.retry === true
-          ? chat.retry(id, { ...options, model: b.model, skills: b.skills, tools: b.tools })
-          : chat.send(b.text, {
-              ...options,
-              conversation: id,
-              model: b.model,
-              skills: b.skills,
-              tools: b.tools,
-            }),
-      )
+      return stream((options) => {
+        const request = {
+          ...options,
+          model: b.model,
+          skills: b.skills,
+          tools: b.tools,
+          middleware: b.middleware,
+        }
+        return b.retry === true
+          ? chat.retry(id, request)
+          : chat.send(b.text, { ...request, conversation: id })
+      })
     case "action":
       return json(await client.call(id, b.name, b.payload))
     case "preview":

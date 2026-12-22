@@ -1,6 +1,7 @@
 import type { CallResult, StepRequest, ToolRound } from "./sdk"
 import { nextRound, preparedStep, toolAlias, type PreparedRequest } from "./rounds"
 import { consumer } from "./consumer"
+import { protocolStage } from "./bus"
 import { userMessage } from "./sdk"
 import { check } from "./packages"
 import type { Builtin } from "./runtime"
@@ -39,7 +40,7 @@ export const agent: Builtin = {
       )
       ctx.use(
         "model.generate",
-        async (request, next, { signal }) => {
+        protocolStage<"model.generate">(async (request, next, { signal }) => {
           if (!request.tools?.length) return next()
           const { [nextRound]: prepare, ...first } = request as PreparedRequest
           const history: ToolRound[] = []
@@ -109,7 +110,7 @@ export const agent: Builtin = {
             history.push({ model: current.model, text: result.text, results })
             previous = { state: result.state, results }
           }
-        },
+        }),
         -20000,
       )
     },

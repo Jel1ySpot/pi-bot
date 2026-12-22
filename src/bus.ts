@@ -1,4 +1,23 @@
-import type { Meta, Maybe, Input, Output, Middleware, Handler } from "./sdk"
+import { AsyncLocalStorage } from "node:async_hooks"
+import type {
+  Meta,
+  Maybe,
+  Input,
+  Output,
+  Middleware,
+  Handler,
+  MiddlewarePolicy,
+  DispatchOptions,
+} from "./sdk"
+import { compilePolicy, dispatchOptions, type Permit } from "./middleware"
+
+// Internal protocol stages are not optional plugin transforms. No SDK flag or reserved priority.
+const stages = new WeakSet<Function>()
+export function protocolStage<K extends string>(fn: Middleware<K>) {
+  stages.add(fn)
+  return fn
+}
+const modelEvents = new Set(["chat.send", "agent.run", "model.generate", "model.step"])
 
 type Listener = {
   ready: () => boolean
@@ -20,8 +39,11 @@ export function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 }
 export class Bus {
   private listeners = new Set<Listener>()
+  private defaults = new Map<string, Permit>()
+  private policies = new AsyncLocalStorage<{ rules?: readonly Permit[] }>()
   constructor(private timeout = 180_000) {}
   scope(owner: string, signal: AbortSignal, ready = () => true) {
+    let configured: Permit | undefined
     const add = (listener: Omit<Listener, "owner" | "signal" | "ready">) => {
       signal.throwIfAborted()
       const entry = { ...listener, owner, signal, ready }
@@ -35,9 +57,26 @@ export class Bus {
         add({ kind: "handle", event, fn, accepts, priority: 0 }),
       use: <K extends string>(event: K, fn: Middleware<K>, priority = 0) =>
         add({ kind: "use", event, fn, priority }),
-      request: <K extends string>(event: K, data: Input<K>, caller?: AbortSignal) =>
-        this.dispatch(false, owner, event, data, signal, caller) as Promise<Output<K>>,
-      emit: <K extends string>(event: K, data: Input<K>, caller?: AbortSignal) =>
+      setMiddlewarePolicy: (policy: MiddlewarePolicy) => {
+        signal.throwIfAborted()
+        const permit = compilePolicy(policy)
+        if (!configured)
+          signal.addEventListener(
+            "abort",
+            () => {
+              if (this.defaults.get(owner) === configured) this.defaults.delete(owner)
+            },
+            { once: true },
+          )
+        configured = permit
+        this.defaults.set(owner, permit)
+      },
+      request: <K extends string>(
+        event: K,
+        data: Input<K>,
+        caller?: AbortSignal | DispatchOptions,
+      ) => this.dispatch(false, owner, event, data, signal, caller) as Promise<Output<K>>,
+      emit: <K extends string>(event: K, data: Input<K>, caller?: AbortSignal | DispatchOptions) =>
         this.dispatch(true, owner, event, data, signal, caller) as Promise<void>,
     }
   }
@@ -47,8 +86,24 @@ export class Bus {
     event: string,
     data: unknown,
     owner: AbortSignal,
-    caller?: AbortSignal,
+    options?: AbortSignal | DispatchOptions,
   ) {
+    const { signal: caller, middleware: policyOption } = dispatchOptions(options)
+    let selected = policyOption
+    if (
+      modelEvents.has(event) &&
+      data &&
+      typeof data === "object" &&
+      Object.hasOwn(data, "middleware")
+    ) {
+      const { middleware: policy, ...payload } = data as { middleware?: MiddlewarePolicy }
+      if (policy !== undefined && selected !== undefined) throw Error("请只指定一次中间件策略")
+      if (policy !== undefined) selected = policy
+      data = payload
+    }
+    const permit = selected === undefined ? this.defaults.get(origin) : compilePolicy(selected)
+    const inherited = this.policies.getStore()?.rules ?? []
+    const rules = permit && !inherited.includes(permit) ? [...inherited, permit] : inherited
     const signal = AbortSignal.any([
       owner,
       ...(caller ? [caller] : []),
@@ -58,7 +113,10 @@ export class Bus {
     const id = crypto.randomUUID()
     const entries = [...this.listeners].filter((l) => l.event === event && l.ready())
     const middleware = entries
-      .filter((l) => l.kind === "use")
+      .filter(
+        (l) =>
+          l.kind === "use" && (stages.has(l.fn) || rules.every((accept) => accept(event, l.owner))),
+      )
       .sort((a, b) => b.priority - a.priority)
     const invoke = async (l: Listener, current: AbortSignal, ...args: unknown[]) => {
       const combined = AbortSignal.any([current, l.signal])
@@ -93,6 +151,13 @@ export class Bus {
           event + " broadcast failed",
         )
     }
-    return run(0, data, signal)
+    if (!rules.length) return run(0, data, signal)
+    // Each active child owns its snapshot. Timers started here must not carry policy forever.
+    const frame: { rules?: readonly Permit[] } = { rules }
+    try {
+      return await this.policies.run(frame, run, 0, data, signal)
+    } finally {
+      delete frame.rules
+    }
   }
 }

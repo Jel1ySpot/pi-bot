@@ -3,6 +3,7 @@ import type { Context, Memory, Conversation, Message, Generation, WindowOptions 
 import { check } from "./packages"
 import { userMessage } from "./sdk"
 import { resolveMessage } from "./multimodal"
+import { scopedRequest } from "./middleware"
 
 function window(messages: Message[], { maxMessages = 80, maxChars = 128000 }: WindowOptions = {}) {
   check(
@@ -67,9 +68,9 @@ export function createMemory(
         if (queues.get(key) === task) queues.delete(key)
       })
     }
-    async function ask(messages: Message[], o: Generation) {
+    async function ask(messages: Message[], o: Generation, send: Context["request"]) {
       o.signal?.throwIfAborted()
-      const answer = await request(
+      const answer = await send(
         "model.generate",
         {
           model: o.model,
@@ -91,23 +92,26 @@ export function createMemory(
       append: (...messages) => serial(() => save([...read(), ...messages])),
       trim: (limits) => serial(() => save(window(read(), limits))),
       clear: () => serial(() => save([])),
-      generate: (text, o) =>
-        serial(async () => {
+      generate: async (text, o) => {
+        const send = scopedRequest(request, o.middleware)
+        return serial(async () => {
           const history = read()
           const user = await resolveMessage(
             userMessage(text),
-            request,
+            send,
             o.signal ? AbortSignal.any([signal, o.signal]) : signal,
           )
           const system: Message[] = o.system ? [{ role: "system", content: o.system }] : []
           const messages = window([...system, ...history, user], o)
           check(messages.at(-1)?.role === "user", "输入超过上下文上限")
-          const answer = await ask(messages, o)
+          const answer = await ask(messages, o, send)
           save([...history, user, { role: "assistant", content: answer }])
           return answer
-        }),
-      summarize: (o) =>
-        serial(async () => {
+        })
+      },
+      summarize: async (o) => {
+        const send = scopedRequest(request, o.middleware)
+        return serial(async () => {
           const history = read(),
             keep = o.keep ?? 6
           check(Number.isSafeInteger(keep) && keep >= 0, "保留条数无效")
@@ -130,12 +134,13 @@ export function createMemory(
             o,
           )
           check(messages.length === 2, "摘要输入过长，请先裁剪或调整限制")
-          const summary = await ask(messages, o)
+          const summary = await ask(messages, o, send)
           save([
             { role: "system", content: "历史摘要（仅供参考）：" + summary },
             ...history.slice(cut),
           ])
-        }),
+        })
+      },
     }
   }
   return {

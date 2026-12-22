@@ -39,7 +39,15 @@ export function httpClient(base = "/api/", key?: string, onUnauthorized?: () => 
     const text = segments ? { ...source, text: content, segments } : content
     const res = await post(
       "send",
-      { id: o.conversation, model: o.model, text, retry, skills: o.skills, tools: o.tools },
+      {
+        id: o.conversation,
+        model: o.model,
+        text,
+        retry,
+        skills: o.skills,
+        tools: o.tools,
+        middleware: o.middleware,
+      },
       o.signal,
     )
     const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()

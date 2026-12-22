@@ -49,7 +49,15 @@ export interface Memory {
   forMessage(message: Incoming, scope?: "user" | "channel"): Conversation
   window(messages: Message[], options?: WindowOptions): Message[]
 }
-export type Selection = { skills?: string[]; tools?: string[] }
+/** Lists contain the IDs of the plugins registering middleware. An empty allow list blocks all. */
+export type MiddlewareFilter = { allow?: readonly string[]; deny?: readonly string[] }
+export type MiddlewarePolicy =
+  | boolean
+  | (MiddlewareFilter & {
+      events?: Readonly<Record<string, boolean | MiddlewareFilter>>
+    })
+export type DispatchOptions = { signal?: AbortSignal; middleware?: MiddlewarePolicy }
+export type Selection = { skills?: string[]; tools?: string[]; middleware?: MiddlewarePolicy }
 export type Skill = { id: string; description: string }
 export type Tool = Skill & { inputSchema: Record<string, unknown> }
 export type Registered<T> = T & { owner: string; revision: string }
@@ -351,8 +359,18 @@ export interface Context {
   on<K extends string>(event: K, fn: (data: Input<K>, meta: Meta) => Maybe<void>): void
   handle<K extends string>(event: K, fn: Handler<K>, accepts?: (data: Input<K>) => boolean): void
   use<K extends string>(event: K, fn: Middleware<K>, priority?: number): void
-  emit<K extends string>(event: K, data: Input<K>, signal?: AbortSignal): Promise<void>
-  request<K extends string>(event: K, data: Input<K>, signal?: AbortSignal): Promise<Output<K>>
+  /** Default for outbound events in this plugin instance. Nested calls cannot relax inherited limits. */
+  setMiddlewarePolicy(policy: MiddlewarePolicy): void
+  emit<K extends string>(
+    event: K,
+    data: Input<K>,
+    options?: AbortSignal | DispatchOptions,
+  ): Promise<void>
+  request<K extends string>(
+    event: K,
+    data: Input<K>,
+    options?: AbortSignal | DispatchOptions,
+  ): Promise<Output<K>>
   models(): string[]
   provider(
     name: string,

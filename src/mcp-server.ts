@@ -26,7 +26,21 @@ const message = z
     }),
   ])
   .describe("文本、SDK 消息段数组或含 text 和 segments 的消息对象")
+const middlewareIds = z
+  .array(z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/))
+  .max(256)
+  .optional()
+const middlewareFilter = z.strictObject({ allow: middlewareIds, deny: middlewareIds })
+const middleware = z
+  .union([
+    z.boolean(),
+    middlewareFilter.extend({
+      events: z.record(str.max(256), z.union([z.boolean(), middlewareFilter])).optional(),
+    }),
+  ])
+  .describe("按注册插件 ID 筛选中间件，false 跳过全部可选中间件")
 const selection = {
+  middleware: middleware.optional(),
   model: str.optional(),
   skills: z.array(str).optional(),
   tools: z.array(str).optional(),
