@@ -14,7 +14,7 @@ npm run build
 ./dist-nano/pi-bot --data_path "$HOME/.local/share/pi-bot-nano" --port 3210
 ```
 
-可执行文件包含 NanoJS、模型引擎、WebUI 和插件初始化器。运行时无需另装 JavaScript 环境。模型推理请求直接发送给配置的服务。执行 `npm run test:nano` 可在空 PATH 下验证独立运行。迁移旧数据前请先备份并查看[模型兼容说明](docs/content/docs/models.mdx)和[启动指南](docs/content/docs/start.mdx)。
+可执行文件包含 NanoJS、模型引擎、WebUI 和插件初始化器。运行时无需另装 JavaScript 环境。模型推理请求直接发送给配置的服务。执行 `npm run test:nano` 可在空 PATH 下验证独立运行。迁移旧数据前请先备份并查看[启动指南](docs/content/docs/start.mdx)。
 
 ## 从发布包运行
 
