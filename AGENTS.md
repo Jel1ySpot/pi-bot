@@ -1,6 +1,9 @@
 # Pi Bot 架构与维护指南
 
-Pi Bot 是 Bun + TypeScript 的单用户插件宿主。开发、验证和打包在 WSL 中进行。宿主负责稳定的协议、作用域、存储和调度。模型、平台接入、对话策略和业务逻辑用插件实现。修改架构时同步更新本文件、`src/sdk.ts` 和 `docs/content/docs/` 下的中文文档。
+Pi Bot 是支持 NanoJS 和 Bun 的 TypeScript 单用户插件宿主。开发、验证和打包在 WSL 中进行。宿主负责稳定的协议、作用域、存储和调度。模型、平台接入、对话策略和业务逻辑用插件实现。修改架构时同步更新本文件、`src/sdk.ts` 和 `docs/content/docs/` 下的中文文档。
+
+- `scripts/nano.ts` 预打包 WebUI、初始化器和模型引擎，再由 `njx build` 生成包含 NanoJS 0.1.2 的 `dist-nano/pi-bot`。执行 `bun run test:nano` 验证独立部署、取消、插件重载、MCP 与模型调用。升级运行时须复测多层 AbortSignal 的取消传播。
+- Bun 使用 `src/platform.ts` 和 `src/provider-engine.ts`。NanoJS 构建使用 `src/nano/` 下的 HTTP、SQLite 和模型适配层。共享服务优先使用 Web API 和两端支持的 Node API。模型库依赖 Bun 原生接口，通过按需创建的子进程执行，数据经标准输入和逐行 JSON 返回，禁止将密钥写入参数或日志。
 
 ## 依赖方向
 
@@ -45,7 +48,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 
 ## 插件生命周期与数据
 
-- `src/contexts.ts` 为各插件提供 `ctx.contexts`，管理可分叉的模型上下文，独立于 Chat 和 `ctx.memory`。显式保存到 `pi.sqlite` 的 `contexts(owner,name,snapshot)`，按插件 ID 隔离，使用 Bun 结构化序列化，单份最多 32 MiB。快照可能含敏感数据，不进入 Client 快照、日志或 WebUI。
+- `src/contexts.ts` 为各插件提供 `ctx.contexts`，管理可分叉的模型上下文，独立于 Chat 和 `ctx.memory`。显式保存到 `pi.sqlite` 的 `contexts(owner,name,snapshot)`，按插件 ID 隔离，Bun 使用 `bun:jsc`，NanoJS 使用 `node:v8`。不同运行时使用独立数据目录，单份最多 32 MiB。快照可能含敏感数据，不进入 Client 快照、日志或 WebUI。
 - `src/checkpoint.ts` 定义进程内的 Agent 续跑控制。`ctx.beforeModel` 与 `ctx.context` 的 `draft.fork()` 绑定到注册钩子的插件，默认禁用可选中间件。仅在完整工具批次之间复制历史、别名、运行版本、调用预算及可克隆的提供方状态。`onCheckpoint` 在下一轮前接收独立分支。切换模型只传可移植记录。完成后用 `Message.toolRounds` 保存紧邻该消息之前的工具交互，活动检查点与归档不能重复发送。参见 `tests/contexts.test.ts` 的跨模型分支、重试、持久化和请求体测试。
 
 - 开发插件使用同一个 `PluginManager` 的 `develop/rotateToken/revokeToken/push`。令牌绑定 ID，持久化仅存摘要。GitHub 和开发包共用路径及哈希校验、配置迁移与回滚。首次推送自动启用，后续保留启停状态。开发包只保留当前版本。不要将令牌放入公开快照或日志。

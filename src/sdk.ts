@@ -509,6 +509,7 @@ export interface PluginManager {
   uninstall(id: string): Promise<void>
 }
 export interface Plugin {
+  /** Runs on the host (Bun or NanoJS). Use the SDK and Web APIs for portable plugins. */
   setup?(ctx: Context): Maybe<void>
   mount?(root: HTMLElement, extension: Extension, api: BrowserAPI): void | (() => void)
 }

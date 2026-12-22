@@ -1,10 +1,22 @@
 # Pi Bot
 
-基于 Bun 和 TypeScript 的单用户本地机器人工作台。聊天、模型提供方、平台接入和业务逻辑通过事件通信。
+基于 TypeScript 的单用户本地机器人工作台。宿主可用 NanoJS 构建为可执行文件，也可用 Bun 直接运行。聊天、模型提供方、平台接入和业务逻辑通过事件通信。
 
 [文档主页](https://jel1yspot.github.io/pi-bot/) · [开发指南](https://jel1yspot.github.io/pi-bot/docs/) · [插件 API](https://jel1yspot.github.io/pi-bot/docs/context/) · [LLM 文档](https://jel1yspot.github.io/pi-bot/llms-full.txt) · [下载发布包](https://github.com/Jel1ySpot/pi-bot/releases/latest)
 
-## 从发布包运行
+## 构建 NanoJS 可执行文件
+
+在 WSL 或 Linux 中准备 Bun 1.5.0 和 [njx](https://jel1yspot.github.io/nanojs/docs/)。首次构建会下载固定版本的 NanoJS 0.1.2 和构建工具。
+
+```bash
+bun install --frozen-lockfile
+bun run build:nano
+./dist-nano/pi-bot --data_path "$HOME/.local/share/pi-bot-nano" --port 3210
+```
+
+可执行文件包含 NanoJS、WebUI 和插件初始化器。默认回声和插件宿主可以独立运行。模型服务的配置校验、发现、推理和 OpenAI 兼容服务的工具调用需要在 PATH 中保留 Bun。建议使用独立数据目录，两个运行时的插件上下文快照格式不同。运行 `bun run test:nano` 可重新构建并在临时目录验证。详见[环境搭建与运行](docs/content/docs/start.mdx)。
+
+## 从 Bun 发布包运行
 
 在 x64 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.3.0`。包内提供当前平台的原生依赖和构建好的 WebUI，无需再安装 npm 依赖。其他平台请从源码构建。
 

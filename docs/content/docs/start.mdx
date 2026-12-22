@@ -1,9 +1,27 @@
 ---
 title: 环境搭建与运行
-description: 在 WSL 或 Linux 中用 Bun 启动本地实例。
+description: 在 WSL 或 Linux 中构建 NanoJS 可执行文件，或用 Bun 启动本地实例。
 ---
 
-## 启动
+## 构建 NanoJS 可执行文件
+
+安装 Bun 1.5.0 和 [NanoJS 的 njx 工具](https://jel1yspot.github.io/nanojs/docs/)，确认终端能找到 `bun` 和 `njx`。在仓库根目录执行以下命令。
+
+```bash
+bun install --frozen-lockfile
+bun run build:nano
+./dist-nano/pi-bot --data_path "$HOME/.local/share/pi-bot-nano" --port 3210
+```
+
+构建脚本通过 njx 获取 NanoJS 0.1.2，用 Bun 打包 TypeScript 和页面，再由 `njx build` 编译宿主并封装资源。首次构建需要联网。运行时会把 WebUI、初始化器和模型脚本解压到用户缓存。部署到相同架构的 Linux 时可直接复制可执行文件，无需复制源码或 node_modules。更换目标平台后请重新构建。
+
+- 默认的 `local/echo`、SQLite、插件管理和 MCP 服务端可以在没有 Bun 的环境运行。加上 `--headless` 仅运行插件宿主。
+- 配置启用的模型提供方、发现和调用模型，以及使用独立 OpenAI 兼容服务的工具循环时，宿主会启动 Bun 子进程运行模型库。请确保服务进程的 PATH 中有 `bun`。插件的 `setup` 在 NanoJS 中执行，依赖 Bun 专用全局对象的插件需要适配。
+- NanoJS 和 Bun 对 `ctx.contexts` 快照使用不同的序列化格式。建议为两者分别指定数据目录。切换前先停机备份。
+
+首次启动后打开[本地工作台](http://127.0.0.1:3210)，用指定目录下的 `access.key` 登录。也可通过 `PI_BOT_KEY` 提供密钥。执行 `bun run test:nano` 会重新构建并在临时目录运行集成测试。
+
+## 用 Bun 启动
 
 在仓库根目录执行，建议将 SQLite 数据放在 WSL 的 Linux 文件系统。
 
