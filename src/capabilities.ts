@@ -1,28 +1,15 @@
-import type { Capabilities, Context, Message, Selection, Skill } from "./sdk"
+import type { Capabilities, Context, Skill } from "./sdk"
 import type { Bus } from "./bus"
 import { check } from "./packages"
 import { Ajv, Ajv2020 } from "./deps"
-import { modelMessages } from "./multimodal"
-
-export function selection(value: Selection) {
-  function ids(list: string[] = []) {
-    check(
-      Array.isArray(list) &&
-        list.length <= 64 &&
-        list.every((id) => typeof id === "string" && id.length > 0 && id.length <= 256),
-      "能力选择无效",
-    )
-    return [...new Set(list)]
-  }
-  return { skills: ids(value.skills), tools: ids(value.tools) }
-}
+import { applyTransform } from "./rounds"
 
 export function extensions(
   events: ReturnType<Bus["scope"]>,
   owner: string,
   revision: string,
   entries: Capabilities,
-): Pick<Context, "tool" | "skill" | "context"> {
+): Pick<Context, "tool" | "skill" | "context" | "beforeModel"> {
   function register<T extends Skill>(definition: T, existing: Skill[]) {
     const id = owner + "/" + definition.id
     check(
@@ -93,65 +80,25 @@ export function extensions(
       )
       entries.tools.push(entry)
     },
+    beforeModel(transform, priority) {
+      events.use(
+        "model.prepare",
+        async (draft, next, meta) => {
+          await applyTransform(draft, transform, meta)
+          return next()
+        },
+        priority,
+      )
+    },
     context(transform, priority) {
       events.use(
         "context.prepare",
         async (draft, next, meta) => {
-          const updated = await transform(draft, meta)
-          return next(updated ? { ...draft, messages: updated } : draft)
+          await applyTransform(draft, transform, meta)
+          return next()
         },
         priority,
       )
     },
   }
-}
-
-export function contextPipeline(bus: Bus) {
-  const host = bus.scope("$context", new AbortController().signal)
-  host.handle("context.prepare", (draft) => draft.messages)
-  host.use(
-    "model.generate",
-    async (req, next, { signal, origin }) => {
-      const { skills, tools } = selection(req)
-      const messages: Message[] = []
-      let size = 0
-      for (const id of skills) {
-        const body = await host.request("skill.read", { id }, signal)
-        check(typeof body === "string" && (size += body.length) <= 128000, "技能内容过长")
-        messages.push({ role: "system", content: "[Skill " + id + "]\n" + body })
-      }
-      const original = structuredClone(req.messages)
-      const i = original.findIndex((m) => m.role !== "system")
-      original.splice(i < 0 ? original.length : i, 0, ...messages)
-      const prepared = await host.request(
-        "context.prepare",
-        {
-          origin,
-          model: req.model,
-          conversation: req.conversation,
-          messages: original,
-          skills: [...skills],
-          tools: [...tools],
-        },
-        signal,
-      )
-      check(
-        Array.isArray(prepared) &&
-          prepared.every(
-            (m) =>
-              m &&
-              ["user", "assistant", "system"].includes(m.role) &&
-              typeof m.content === "string",
-          ),
-        "上下文格式无效",
-      )
-      return next({
-        ...req,
-        messages: await modelMessages(prepared, host.request, signal),
-        skills,
-        tools,
-      })
-    },
-    -10000,
-  )
 }

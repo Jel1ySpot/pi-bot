@@ -1,4 +1,5 @@
-import type { StepRequest, ToolCall, ToolResult } from "./sdk"
+import type { CallResult, StepRequest, ToolRound } from "./sdk"
+import { nextRound, preparedStep, toolAlias, type PreparedRequest } from "./rounds"
 import { consumer } from "./consumer"
 import { userMessage } from "./sdk"
 import { check } from "./packages"
@@ -40,23 +41,40 @@ export const agent: Builtin = {
         "model.generate",
         async (request, next, { signal }) => {
           if (!request.tools?.length) return next()
-          const { tools } = await ctx.client.capabilities()
-          const definitions = request.tools.map((id, i) => {
-            const tool = tools.find((t) => t.id === id)
-            check(tool, "指定工具不可用：" + id)
-            return {
-              ...tool,
-              name: ("t" + i + "_" + id.replace(/[^a-zA-Z0-9_-]/g, "_")).slice(0, 64),
-            }
-          })
+          const { [nextRound]: prepare, ...first } = request as PreparedRequest
+          const history: ToolRound[] = []
+          const pinned = new Map<string, { name: string; revision: string }>()
           let previous: StepRequest["previous"]
           const called = new Set<string>()
           let output = 0
           for (;;) {
             signal.throwIfAborted()
+            const last = history.at(-1)
+            const current =
+              last && prepare ? await prepare(history.length + 1, last.results, signal) : first
+            const { tools } = await ctx.client.capabilities()
+            const definitions = (current.tools ?? []).map((id) => {
+              const tool = tools.find((t) => t.id === id)
+              check(tool, "指定工具不可用：" + id)
+              const pin = pinned.get(id) ?? {
+                name: toolAlias(id, pinned.size),
+                revision: tool.revision,
+              }
+              check(pin.revision === tool.revision, "工具已重载，请重新选择：" + id)
+              pinned.set(id, pin)
+              return { ...tool, name: pin.name }
+            })
+            // Never hand another model a provider-private continuation.
+            if (previous && current.model !== last?.model)
+              previous = { ...previous, state: undefined }
             const result = await ctx.request(
               "model.step",
-              { ...request, definitions, previous },
+              preparedStep({
+                ...current,
+                definitions,
+                previous,
+                history: structuredClone(history),
+              }),
               signal,
             )
             if (!result.calls.length) return result.text
@@ -68,7 +86,7 @@ export const agent: Builtin = {
               called.add(call.id)
               return { tool, call }
             })
-            const results: (ToolResult & { call: ToolCall })[] = []
+            const results: CallResult[] = []
             for (const { tool, call } of batch) {
               const reply = await ctx.request(
                 "tool.call",
@@ -81,8 +99,14 @@ export const agent: Builtin = {
                 signal,
               )
               check((output += reply.text.length) <= 256000, "累计工具结果过长")
-              results.push({ call, text: reply.text, isError: reply.isError })
+              results.push({
+                toolId: tool.id,
+                call: { id: call.id, name: call.name, arguments: call.arguments },
+                text: reply.text,
+                isError: reply.isError,
+              })
             }
+            history.push({ model: current.model, text: result.text, results })
             previous = { state: result.state, results }
           }
         },

@@ -1,7 +1,8 @@
 import { localClient } from "./client"
 import { Catalog } from "./marketplace"
 import { message as rich, mediaSource } from "./segments"
-import { contextPipeline, extensions } from "./capabilities"
+import { extensions } from "./capabilities"
+import { contextPipeline } from "./rounds"
 import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
 import { appSchema } from "./settings"
 import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
@@ -98,7 +99,7 @@ export class Runtime {
     }
   }
   constructor(path: string, builtins: Builtin[] = [], packages?: Packages) {
-    contextPipeline(this.bus)
+    contextPipeline(this.bus, () => this.capabilities().tools)
     this.root = resolve(path)
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
     this.packages = packages ?? new Packages(join(this.root, "packages"))
@@ -189,6 +190,13 @@ export class Runtime {
     [...this.live.values()]
       .filter((s) => s.ready)
       .flatMap((s) => [...s.providers].flatMap(([p, ms]) => ms.map((m) => p + "/" + m)))
+  private capabilities = () => {
+    const active = [...this.live.values()].filter((s) => s.ready)
+    return structuredClone({
+      skills: active.flatMap((s) => s.capabilities.skills),
+      tools: active.flatMap((s) => s.capabilities.tools),
+    })
+  }
   client(origin: string, signal: AbortSignal) {
     return localClient(
       {
@@ -215,13 +223,7 @@ export class Runtime {
             )
             listener()
           }),
-        capabilities: () => {
-          const active = [...this.live.values()].filter((s) => s.ready)
-          return structuredClone({
-            skills: active.flatMap((s) => s.capabilities.skills),
-            tools: active.flatMap((s) => s.capabilities.tools),
-          })
-        },
+        capabilities: this.capabilities,
         plugins: this.plugins,
         settings: this.settings,
         models: this.models,

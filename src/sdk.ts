@@ -56,19 +56,38 @@ export type Registered<T> = T & { owner: string; revision: string }
 export type Capabilities = { skills: Registered<Skill>[]; tools: Registered<Tool>[] }
 export type ToolResult = { text: string; isError?: boolean; details?: unknown }
 export type ToolCall = { id: string; name: string; arguments: Record<string, unknown> }
+export type CallResult = ToolResult & { call: ToolCall; toolId?: string }
+export type ToolRound = { model: string; text: string; results: CallResult[] }
 export type StepRequest = ModelRequest & {
   definitions: (Tool & { name: string })[]
-  previous?: { state: unknown; results: (ToolResult & { call: ToolCall })[] }
+  previous?: { state: unknown; results: CallResult[] }
+  /** Portable exchanges, including the last completed round, without provider-private state. */
+  history?: ToolRound[]
 }
 export type StepResult = { text: string; calls: ToolCall[]; state?: unknown }
 export type ContextDraft = {
-  origin: string
+  readonly origin: string
+  readonly round: number
+  readonly results: readonly CallResult[]
   model: string
-  conversation?: string
+  readonly conversation?: string
   messages: Message[]
   skills: string[]
   tools: string[]
+  options: Record<string, unknown>
 }
+export type SelectionPatch = string[] | { add?: string[]; remove?: string[] }
+export type ContextPatch = {
+  messages?: Message[]
+  model?: string
+  options?: Record<string, unknown>
+  skills?: SelectionPatch
+  tools?: SelectionPatch
+}
+export type ContextTransform = (
+  draft: ContextDraft,
+  meta: Meta,
+) => Maybe<void | Message[] | ContextPatch>
 export type ModelRequest = Selection & {
   conversation?: string
   model: string
@@ -157,6 +176,7 @@ export interface Events extends PluginEvents {
     string,
   ]
   "model.step": [StepRequest, StepResult]
+  "model.prepare": [ContextDraft, ContextDraft]
   "context.prepare": [ContextDraft, Message[]]
   "skill.read": [{ id: string }, string]
   "tool.call": [
@@ -345,10 +365,10 @@ export interface Context {
     execute: (args: Record<string, unknown>, meta: Meta & { callId: string }) => Maybe<ToolResult>,
   ): void
   skill(skill: Skill, read: (signal: AbortSignal) => Maybe<string>): void
-  context(
-    transform: (draft: ContextDraft, meta: Meta) => Maybe<void | Message[]>,
-    priority?: number,
-  ): void
+  /** Every model round, before Skill instructions are loaded. */
+  beforeModel(transform: ContextTransform, priority?: number): void
+  /** Every model round, after Skill injection. Message-array returns remain supported. */
+  context(transform: ContextTransform, priority?: number): void
   bot(
     id: string,
     send: BotSender,

@@ -1,4 +1,4 @@
-import type { StepRequest, StepResult, Handler } from "./sdk"
+import type { CallResult, StepRequest, StepResult, Handler } from "./sdk"
 import {
   getBundledModels,
   getBundledProviders,
@@ -229,26 +229,35 @@ function context(messages: Message[], model: Model, mapped: boolean): ProviderCo
         content: mapped ? content : nativeContent(message, model.input),
         timestamp,
       })
-    else
-      history.messages.push({
-        role,
-        timestamp,
-        api: model.api,
-        model: model.id,
-        provider: model.provider,
-        stopReason: "stop",
-        content: [{ type: "text", text: content }],
-        usage: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          totalTokens: 0,
-          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        },
-      })
+    else history.messages.push(assistant(model, content))
   }
   return history
+}
+function assistant(
+  model: Model,
+  content: string,
+  results: CallResult[] = [],
+): Extract<ProviderContext["messages"][number], { role: "assistant" }> {
+  return {
+    role: "assistant",
+    timestamp: Date.now(),
+    api: model.api,
+    model: model.id,
+    provider: model.provider,
+    stopReason: results.length ? "toolUse" : "stop",
+    content: [
+      ...(content ? [{ type: "text" as const, text: content }] : []),
+      ...results.map(({ call }) => ({ type: "toolCall" as const, ...call })),
+    ],
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  }
 }
 export const modelService: Builtin = {
   previousId: "omp",
@@ -357,11 +366,10 @@ export async function nativeStep(
         )
     }
   const wire = wireContent(model.api, req.messages)
-  const history = req.previous
-    ? (req.previous.state as ProviderContext)
-    : context(req.messages, model, !!wire)
-  if (req.previous) {
-    for (const { call, text, isError } of req.previous.results) {
+  const history = context(req.messages, model, !!wire)
+  const prefix = history.messages.length
+  function appendResults(results: CallResult[]) {
+    for (const { call, text, isError } of results) {
       history.messages.push({
         role: "toolResult",
         toolCallId: call.id,
@@ -370,6 +378,18 @@ export async function nativeStep(
         isError: !!isError,
         timestamp: Date.now(),
       })
+    }
+  }
+  // Only the tool exchanges survive a new draft. Rebuild them portably on a model switch.
+  const state = req.previous?.state as { tail?: ProviderContext["messages"] } | undefined
+  if (req.previous && state?.tail) {
+    history.messages.push(...state.tail)
+    appendResults(req.previous.results)
+  } else if (req.previous) {
+    check(req.history?.length, "缺少可移植的工具调用历史")
+    for (const round of req.history) {
+      history.messages.push(assistant(model, round.text, round.results))
+      appendResults(round.results)
     }
   }
   if (req.definitions.length) {
@@ -415,7 +435,7 @@ export async function nativeStep(
         .join("")
       const calls = event.message.content.filter((x) => x.type === "toolCall")
       if (calls.length) history.messages.push(event.message)
-      return { text: text || result, calls, state: history }
+      return { text: text || result, calls, state: { tail: history.messages.slice(prefix) } }
     }
   }
   throw Error("模型连接提前结束")
