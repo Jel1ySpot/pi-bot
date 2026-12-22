@@ -6,6 +6,11 @@ export const source = loader(
   toFumadocsSource(await getCollection("docs"), await getCollection("meta")),
   { baseUrl: siteLink("/docs") },
 )
+export const searchIndex = source.getPages().map(({ url, data }) => ({
+  url,
+  title: data.title,
+  description: data.description ?? "",
+}))
 export const markdown = llms(source, {
   renderPage: async (page) =>
     ["# " + page.data.title, page.data.description, await page.data.getText("processed")]

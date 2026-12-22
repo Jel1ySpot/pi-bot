@@ -1,7 +1,7 @@
 ---
 import {ClientRouter} from "astro:transitions"
 import {Shell} from "../../Shell"
-import {source} from "../../source"
+import {source, searchIndex} from "../../source"
 import "../../site.css"
 export function getStaticPaths(){
  return source.getPages().map(page=>({params:{slug:page.slugs.join("/")||undefined},props:{page}}))
@@ -20,7 +20,7 @@ const tree=await source.serializePageTree(source.getPageTree())
   <ClientRouter/>
  </head>
  <body class="flex flex-col min-h-screen">
- <Shell client:load tree={tree} title={page.data.title} description={page.data.description} toc={toc} pathname={Astro.url.pathname} params={Astro.params} url={page.url}>
+ <Shell client:load tree={tree} index={searchIndex} title={page.data.title} description={page.data.description} toc={toc} pathname={Astro.url.pathname} params={Astro.params} url={page.url}>
   <Content/>
  </Shell>
  </body>

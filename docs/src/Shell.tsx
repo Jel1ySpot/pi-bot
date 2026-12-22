@@ -1,5 +1,4 @@
-import { RootProvider } from "fumadocs-ui/provider/astro"
-import { navigate } from "astro:transitions/client"
+import { SiteProvider, links, nav, type SiteProps } from "./SiteProvider"
 import { useFumadocsLoader, type SerializedPageTree } from "fumadocs-core/source/client"
 import { DocsLayout } from "fumadocs-ui/layouts/docs"
 import {
@@ -9,35 +8,18 @@ import {
   MarkdownCopyButton,
 } from "fumadocs-ui/layouts/docs/page"
 import type { TOCItemType } from "fumadocs-core/toc"
-import type { ReactNode } from "react"
-import {siteLink} from "./links"
-type Props = {
+type Props = SiteProps & {
   tree: SerializedPageTree
-  pathname: string
-  params: Record<string, string | undefined>
   title: string
   description?: string
   toc: TOCItemType[]
-  children?: ReactNode
   url: string
 }
-export function Shell({ tree, pathname, params, title, description, toc, children, url }: Props) {
+export function Shell({ tree, title, description, toc, children, url, ...site }: Props) {
   const data = useFumadocsLoader({ tree })
   return (
-    <RootProvider
-      pathname={pathname}
-      params={params}
-      navigate={navigate}
-      search={{ enabled: false }}
-    >
-      <DocsLayout
-        tree={data.tree}
-        nav={{ title: "Pi Bot · 开发文档", url: siteLink("/docs") }}
-        links={[
-          { text: "插件 API", url: siteLink("/docs/context") },
-          { text: "LLMs", url: siteLink("/llms.txt"), external: true },
-        ]}
-      >
+    <SiteProvider {...site}>
+      <DocsLayout tree={data.tree} nav={nav} links={links}>
         <DocsPage toc={toc}>
           <DocsTitle>{title}</DocsTitle>
           <DocsDescription>{description}</DocsDescription>
@@ -50,6 +32,6 @@ export function Shell({ tree, pathname, params, title, description, toc, childre
           {children}
         </DocsPage>
       </DocsLayout>
-    </RootProvider>
+    </SiteProvider>
   )
 }
