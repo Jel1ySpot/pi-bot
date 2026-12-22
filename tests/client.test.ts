@@ -34,6 +34,8 @@ function fixture(dir: string) {
   const bytes = (s: string) => new TextEncoder().encode(s)
   const js = bytes(`export default {setup(c){
     const {token}=c.settings.register({token:{label:"token",secret:true}})
+    c.beforeModel(d=>{if(d.messages.at(-1)?.content==="isolate")d.messages.unshift({role:"system",content:"before"})})
+    c.context(d=>{if(d.messages.at(-1)?.content==="isolate")d.messages.unshift({role:"system",content:"after"})})
     c.action("probe",async id=>({configured:!!token,models:await c.client.models(),title:(await c.client.settings.get(id)).name}))
     c.provider("demo",["fast"],q=>{
       const text=q.messages.map(m=>m.content).join("|")
@@ -100,6 +102,21 @@ async function contract(client: Client) {
   expect((await chat.send("world", { conversation })).turn.content).toBe("rule|world")
   expect((await chat.retry(conversation)).turn.content).toBe("rule|world")
   expect(await chat.history(conversation)).toHaveLength(4)
+  const isolated = await chat.send("isolate", { middleware: false })
+  expect(isolated.turn.content).toBe("rule|isolate")
+  expect(
+    (
+      await chat.retry(isolated.conversation, {
+        middleware: { allow: [], events: { "context.prepare": { allow: ["probe"] } } },
+      })
+    ).turn.content,
+  ).toBe("after|rule|isolate")
+  expect((await chat.retry(isolated.conversation)).turn.content).toBe("after|before|rule|isolate")
+  await chat.delete(isolated.conversation)
+  await expect(chat.send("isolate", { middleware: { allow: ["bad id"] } })).rejects.toThrow(
+    "中间件策略",
+  )
+  expect(await chat.list()).toHaveLength(1)
   await chat.rename(conversation, "new")
   expect((await chat.list())[0]?.title).toBe("new")
   await chat.delete(conversation)

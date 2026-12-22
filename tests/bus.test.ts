@@ -1,6 +1,30 @@
 import { test, expect } from "bun:test"
 import { Bus } from "../src/bus"
 
+test("active child events keep inherited limits but detached tasks start with their own policy", async () => {
+  const bus = new Bus()
+  const ctx = bus.scope("task", new AbortController().signal)
+  const gate = Promise.withResolvers<void>()
+  const values: string[] = []
+  ctx.use("log", (v, next) => next("marked " + v))
+  ctx.on("log", (v) => {
+    values.push(String(v))
+  })
+  ctx.handle("child", async () => {
+    await gate.promise
+    await ctx.emit("log", "child")
+  })
+  let child!: Promise<unknown>, detached!: Promise<void>
+  ctx.handle("outer", () => {
+    child = ctx.request("child", null)
+    detached = gate.promise.then(() => ctx.emit("log", "later"))
+  })
+  await ctx.request("outer", null, { middleware: false })
+  gate.resolve()
+  await Promise.all([child, detached])
+  expect(values.sort()).toEqual(["child", "marked later"])
+})
+
 test("middleware wraps selected response and can change routing", async () => {
   const bus = new Bus()
   const a = bus.scope("a", new AbortController().signal)
@@ -41,4 +65,51 @@ test("unload cancels pending dispatch and unregisters handlers", async () => {
   stop.abort()
   await expect(task).rejects.toThrow()
   await expect(a.request("x", 0)).rejects.toThrow("没有插件")
+})
+
+test("middleware policies filter by owner and event, snapshot arrays, and isolate nested and concurrent calls", async () => {
+  const bus = new Bus()
+  const stop = new AbortController()
+  const a = bus.scope("a", stop.signal)
+  const b = bus.scope("b", new AbortController().signal)
+  for (const [id, ctx] of [
+    ["a", a],
+    ["b", b],
+  ] as const) {
+    for (const name of ["outer", "inner", "notice"])
+      ctx.use(name, (v, next) => next(String(v) + id))
+  }
+  b.handle("inner", (v) => v)
+  const gate = Promise.withResolvers<void>()
+  b.handle("outer", async (v) => {
+    await gate.promise
+    return b.request("inner", String(v) + "/", { middleware: true })
+  })
+  const allow = ["a"]
+  const first = a.request("outer", "", {
+    middleware: { allow, events: { inner: { allow: ["b"] } } },
+  })
+  allow.push("b")
+  const second = a.request("outer", "", { middleware: false })
+  const third = a.request("outer", "")
+  gate.resolve()
+  expect(await Promise.all([first, second, third])).toEqual(["a/b", "/", "ab/ab"])
+  const observed: unknown[] = []
+  b.on("notice", (v) => {
+    observed.push(v)
+  })
+  a.setMiddlewarePolicy({ deny: ["b"] })
+  await a.emit("notice", "")
+  await a.emit("notice", "", { middleware: false })
+  await a.emit("notice", "", { middleware: { allow: ["a", "b"], deny: ["a"] } })
+  expect(observed).toEqual(["a", "", "b"])
+  await expect(a.request("outer", "", { middleware: { allow: ["bad id"] } })).rejects.toThrow(
+    "中间件策略",
+  )
+  stop.abort()
+  const replacement = bus.scope("a", new AbortController().signal)
+  expect(await replacement.request("outer", "")).toBe("b/b")
+  await expect(
+    replacement.request("outer", "", { signal: AbortSignal.abort(), middleware: false }),
+  ).rejects.toThrow()
 })

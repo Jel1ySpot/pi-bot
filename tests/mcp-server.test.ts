@@ -86,7 +86,10 @@ for (const mode of ["auto", "legacy"] as const)
         await call("settings.reset", { id: "$app" })
         const chunks: string[] = []
         const result = await client.callTool(
-          { name: "chat.send", arguments: { text: "hello", model: "local/echo" } },
+          {
+            name: "chat.send",
+            arguments: { text: "hello", model: "local/echo", middleware: false },
+          },
           {
             onprogress: (p) => chunks.push(p.message ?? ""),
           },
@@ -95,7 +98,15 @@ for (const mode of ["auto", "legacy"] as const)
         const { conversation, turn } = (result.structuredContent as { result: Reply }).result
         expect(chunks.join("")).toBe(turn.content)
         const chat = { id: conversation }
-        expect(await call("chat.retry", chat)).toMatchObject({ turn: { status: "complete" } })
+        expect(
+          await call("chat.retry", {
+            ...chat,
+            middleware: { allow: [], events: { "model.prepare": { allow: ["trusted"] } } },
+          }),
+        ).toMatchObject({ turn: { status: "complete" } })
+        await expect(
+          call("chat.retry", { ...chat, middleware: { allow: "wrong" } }),
+        ).rejects.toThrow()
         await call("chat.rename", { ...chat, title: "new" })
         expect(await call("chat.list")).toMatchObject([{ title: "new" }])
         expect(await call("chat.history", chat)).toHaveLength(2)

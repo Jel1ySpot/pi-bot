@@ -16,6 +16,115 @@ function plugin(id: string, setup: (ctx: Context) => void): Builtin {
 const tool = (id: string) => ({ id, description: id, inputSchema: { type: "object" } })
 const prompt: ModelRequest = { model: "demo/start", messages: [{ role: "user", content: "hi" }] }
 
+test("caller policies isolate every tool round, preserve explicit Skills and leave other consumers untouched", async () => {
+  const root = mkdtempSync(join(tmpdir(), "policy-"))
+  let caller!: Context
+  const intercepted: string[] = []
+  const app = new Runtime(root, [
+    ...builtins,
+    plugin("caller", (c) => {
+      caller = c
+      c.setMiddlewarePolicy(false)
+    }),
+    plugin("noise", (c) => {
+      for (const event of [
+        "agent.run",
+        "model.generate",
+        "model.prepare",
+        "context.prepare",
+        "skill.read",
+        "model.step",
+        "tool.call",
+        "bot.media",
+        "chat.send",
+      ] as const) {
+        c.use(
+          event,
+          (_, next) => {
+            intercepted.push(event)
+            return next()
+          },
+          -10000,
+        )
+      }
+      c.beforeModel((d) => {
+        d.messages.unshift({ role: "system", content: "noise" })
+      })
+    }),
+    plugin("trusted", (c) => {
+      c.beforeModel((d) => {
+        d.messages.unshift({ role: "system", content: "before" + d.round })
+      })
+      c.context((d) => {
+        d.messages.unshift({ role: "system", content: "after" + d.round })
+      })
+    }),
+    plugin("demo", (c) => {
+      c.skill({ id: "rule", description: "" }, () => "rule")
+      c.tool(tool("a"), async () => {
+        await Bun.sleep(1)
+        return { text: "result" }
+      })
+      c.bot("demo", () => {}, { media: () => "data:image/png;base64,AQID" })
+      const dump = (r: ModelRequest) => {
+        expect(r).not.toHaveProperty("middleware")
+        return r.messages.map((m) => m.content).join("|")
+      }
+      c.provider("demo", ["start"], dump, (r) =>
+        r.previous
+          ? { text: dump(r) + "|" + r.previous.results[0]!.text, calls: [] }
+          : { text: dump(r), calls: [{ id: "call", name: r.definitions[0]!.name, arguments: {} }] },
+      )
+    }),
+  ])
+  try {
+    await app.start()
+    const req = { ...prompt, skills: ["demo/rule"], tools: ["demo/a"] }
+    const answer = "[Skill demo/rule]\nrule|hi|result"
+    expect(await caller.request("agent.run", req)).toBe(answer)
+    expect(
+      await caller.request("model.generate", { ...req, middleware: { allow: ["trusted"] } }),
+    ).toBe("after2|before2|" + answer)
+    expect((await caller.client.chat.send("hi", req)).turn.content).toBe(answer)
+    const memory = caller.memory.open("policy")
+    const input = {
+      bot: "demo",
+      channel: "1",
+      text: "",
+      segments: [{ type: "image" as const, ref: "image" }],
+    }
+    expect(await memory.generate(input, { model: req.model })).toBe("[图片]")
+    expect(intercepted).toEqual([])
+    caller.setMiddlewarePolicy(true)
+    await memory.summarize({ model: req.model, keep: 0, middleware: false })
+    expect(
+      (await caller.chat.send(input, { model: req.model, middleware: false })).turn.content,
+    ).toBe("[图片]")
+    expect(intercepted).toEqual([])
+    await expect(
+      caller.request("model.generate", {
+        ...prompt,
+        messages: [{ role: "assistant", content: "bad", segments: input.segments }],
+        middleware: false,
+      }),
+    ).rejects.toThrow("只有用户消息")
+    expect(
+      await caller.request("agent.run", {
+        ...req,
+        middleware: {
+          allow: [],
+          events: { "model.prepare": { allow: ["trusted"] }, "tool.call": true },
+        },
+      }),
+    ).toBe("before2|" + answer)
+    expect(intercepted).toEqual(["tool.call"])
+    expect(await caller.request("model.generate", prompt)).toContain("noise")
+  } finally {
+    await app.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("concurrent drafts isolate nested options, reject invalid edits and preserve registration order", async () => {
   const root = mkdtempSync(join(tmpdir(), "drafts-"))
   const ready = Promise.withResolvers<void>()
