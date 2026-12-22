@@ -1,9 +1,9 @@
 # Pi Bot 架构与维护指南
 
-Pi Bot 是支持 NanoJS 和 Bun 的 TypeScript 单用户插件宿主。开发、验证和打包在 WSL 中进行。宿主负责稳定的协议、作用域、存储和调度。模型、平台接入、对话策略和业务逻辑用插件实现。修改架构时同步更新本文件、`src/sdk.ts` 和 `docs/content/docs/` 下的中文文档。
+Pi Bot 是运行在 NanoJS 上的 TypeScript 单用户插件宿主。开发、验证和打包在 WSL 中进行。宿主负责稳定的协议、作用域、存储和调度。模型、平台接入、对话策略和业务逻辑用插件实现。修改架构时同步更新本文件、`src/sdk.ts` 和 `docs/content/docs/` 下的中文文档。
 
-- `scripts/nano.ts` 预打包 WebUI、初始化器和模型引擎，再由 `njx build` 生成包含 NanoJS 0.1.2 的 `dist-nano/pi-bot`。执行 `bun run test:nano` 验证独立部署、取消、插件重载、MCP 与模型调用。升级运行时须复测多层 AbortSignal 的取消传播。
-- Bun 使用 `src/platform.ts` 和 `src/provider-engine.ts`。NanoJS 构建使用 `src/nano/` 下的 HTTP、SQLite 和模型适配层。共享服务优先使用 Web API 和两端支持的 Node API。模型库依赖 Bun 原生接口，通过按需创建的子进程执行，数据经标准输入和逐行 JSON 返回，禁止将密钥写入参数或日志。
+- `scripts/nano.ts` 使用 Node.js、esbuild 和 tar 预打包 WebUI、初始化器和宿主，再由 `njx build` 生成包含 NanoJS 0.1.2 的 `dist-nano/pi-bot`。执行 `npm run test:nano` 验证独立部署、取消、插件重载、MCP 与模型调用。升级运行时须复测多层 AbortSignal 的取消传播。
+- `src/platform.ts`、`src/sqlite.ts` 使用 NanoJS 的 Node 兼容接口。模型引擎 `src/provider-engine.ts` 在宿主进程内直接加载 `@earendil-works/pi-ai` 各协议模块，`src/ollama.ts` 直接处理 Ollama 流。禁止将模型请求转交给外部运行时。附加兼容地址在 `src/model-presets.json` 中维护，变更时保留许可和鉴权边界。Node.js 只用于开发、打包、测试与文档。
 
 ## 依赖方向
 
@@ -44,11 +44,11 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/skills.ts` 提供内联指令和 `storage/skills/<name>/SKILL.md` 加载。`src/mcp.ts` 通过 stdio 或 Streamable HTTP 将 MCP 工具映射为 `mcp/<服务>/<工具>`。两者都不导入 Chat 或 Agent，也不决定模型能使用哪些能力。stdio 进程与宿主同权限。
 - `src/consumer.ts` 为 Chat 和 Agent 分别注册选择项。调用方通过 `skills` 和 `tools` 指定完整 ID，缺省继承当前消费者的默认值，空数组显式关闭。两者初始为空。直接请求 `model.generate` 不继承任何消费者偏好。Skill 只提供指令，无法隐式授予工具权限。
 - `src/rounds.ts` 在普通 `model.generate` 中间件之后以优先级 -10000 保存请求基线。每次模型调用从基线复制消息、选项与能力选择，运行 `model.prepare`（`ctx.beforeModel`），按需加载 Skill，再运行 `context.prepare`（`ctx.context`），最后重新校验消息和附件。两个钩子都能修改 messages、tools、skills、model 和 options，按优先级串行合并。保留旧的消息数组返回值及 `context.prepare` 事件输出。修改只对本轮生效。独立 `model.step` 也执行准备流程，内置 Agent 已准备的步骤只执行一次。
-- 优先级 -20000 的 `src/agent.ts` 中间件仅在首轮选中工具时进入循环。每轮按最终选择重建工具定义，整次生成固定工具别名与首次选择的 revision。按当前定义检查模型调用，再依次请求 `tool.call`。`StepRequest.history` 保存跨模型可用的调用与结果，切换模型不转交 `previous.state`。`src/providers.ts` 每轮重建输入消息和参数，只复用原生工具交互记录。修改时覆盖 `tests/rounds.test.ts`、`tests/capabilities.test.ts` 和 `tests/multimodal.test.ts` 的组合、隔离、取消、热重载及实际请求体测试。
+- 优先级 -20000 的 `src/agent.ts` 中间件仅在首轮选中工具时进入循环。每轮按最终选择重建工具定义，整次生成固定工具别名与首次选择的 revision。按当前定义检查模型调用，再依次请求 `tool.call`。`StepRequest.history` 保存跨模型可用的调用与结果，切换模型不转交 `previous.state`。`src/provider-engine.ts` 每轮重建输入消息和参数，只复用原生工具交互记录。修改时覆盖 `tests/rounds.test.ts`、`tests/capabilities.test.ts` 和 `tests/multimodal.test.ts` 的组合、隔离、取消、热重载及实际请求体测试。
 
 ## 插件生命周期与数据
 
-- `src/contexts.ts` 为各插件提供 `ctx.contexts`，管理可分叉的模型上下文，独立于 Chat 和 `ctx.memory`。显式保存到 `pi.sqlite` 的 `contexts(owner,name,snapshot)`，按插件 ID 隔离，Bun 使用 `bun:jsc`，NanoJS 使用 `node:v8`。不同运行时使用独立数据目录，单份最多 32 MiB。快照可能含敏感数据，不进入 Client 快照、日志或 WebUI。
+- `src/contexts.ts` 为各插件提供 `ctx.contexts`，管理可分叉的模型上下文，独立于 Chat 和 `ctx.memory`。显式保存到 `pi.sqlite` 的 `contexts(owner,name,snapshot)`，按插件 ID 隔离，使用 `node:v8` 序列化，单份最多 32 MiB。快照可能含敏感数据，不进入 Client 快照、日志或 WebUI。
 - `src/checkpoint.ts` 定义进程内的 Agent 续跑控制。`ctx.beforeModel` 与 `ctx.context` 的 `draft.fork()` 绑定到注册钩子的插件，默认禁用可选中间件。仅在完整工具批次之间复制历史、别名、运行版本、调用预算及可克隆的提供方状态。`onCheckpoint` 在下一轮前接收独立分支。切换模型只传可移植记录。完成后用 `Message.toolRounds` 保存紧邻该消息之前的工具交互，活动检查点与归档不能重复发送。参见 `tests/contexts.test.ts` 的跨模型分支、重试、持久化和请求体测试。
 
 - 开发插件使用同一个 `PluginManager` 的 `develop/rotateToken/revokeToken/push`。令牌绑定 ID，持久化仅存摘要。GitHub 和开发包共用路径及哈希校验、配置迁移与回滚。首次推送自动启用，后续保留启停状态。开发包只保留当前版本。不要将令牌放入公开快照或日志。
@@ -66,17 +66,17 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 ## 开发与交付
 
 ```bash
-bun install --frozen-lockfile
-bun install --cwd docs --frozen-lockfile
-bun run check
-bun test
-bun run build
-bun run start --data_path "$HOME/.local/share/pi-bot" --port 3210
+npm ci
+npm --prefix docs ci
+npm run check
+npm test
+npm run build
+npm start -- --data_path "$HOME/.local/share/pi-bot" --port 3210
 ```
 
-- `bun run start --headless --data_path ./data` 跳过 WebUI 构建检查和 HTTP 服务。直接嵌入 Runtime 时由调用方负责保持进程运行并在退出前 await close()。
-- 修改页面后重建 WebUI。测试用临时数据目录、本地模拟服务和动态端口，覆盖热卸载清理、失败回滚、跨插件调用、密钥脱敏和取消。类型推导测试由 `bun run check` 覆盖。
-- `bun scripts/pack.ts examples/notes dist-plugins/notes` 打包插件。示例与公开 SDK 保持一致。
-- 文档用 Astro + Fumadocs。编辑 MDX 后在 `docs/` 执行 `bun run build` 和 `bun serve.ts`。检查 `/docs`、单页 Markdown、`/llms.txt` 和 `/llms-full.txt`。
+- `npm start -- --headless --data_path ./data` 启动已构建的可执行文件，跳过 WebUI 检查和 HTTP 服务。直接嵌入 Runtime 时由调用方负责保持进程运行并在退出前 await close()。
+- 修改页面后重建 WebUI。测试用临时数据目录、本地模拟服务和动态端口，覆盖热卸载清理、失败回滚、跨插件调用、密钥脱敏和取消。类型推导测试由 `npm run check` 覆盖。
+- `npm run pack:plugin -- examples/notes dist-plugins/notes` 打包插件。示例与公开 SDK 保持一致。
+- 文档用 Astro + Fumadocs。编辑 MDX 后在 `docs/` 执行 `npm run build` 和 `npm run serve`。检查 `/docs`、单页 Markdown、`/llms.txt` 和 `/llms-full.txt`。
 - `.github/workflows/pages.yml` 将 main 上的文档部署到 GitHub Pages。通过 `DOCS_BASE=/pi-bot` 验证子路径下的页面、静态资源、导航和 Markdown 链接。发布包和本地服务使用默认根路径。
-- 分阶段提交。发布时执行 `bun run release`，在 `release/` 用 `sha256sum -c *.sha256` 校验，解压到干净目录验证启动。包包含构建机平台的原生依赖，跨平台需重新构建。
+- 分阶段提交。发布时执行 `npm run release`，在 `release/` 用 `sha256sum -c *.sha256` 校验，解压到干净目录验证启动。包包含构建机平台的可执行文件，跨平台需重新构建。

@@ -43,8 +43,8 @@ export default {
 ## 构建与验证
 
 ```bash
-bun run check
-bun scripts/pack.ts examples/tone dist-plugins/tone
+npm run check
+npm run pack:plugin -- examples/tone dist-plugins/tone
 ```
 
 按照[发布流程](/docs/publish)安装并启用，连接真实模型后发送同一个问题，切换插件观察回答变化。离线回声只使用最后一条消息。独立仓库可以复制 `src/sdk.ts` 并调整类型导入路径。

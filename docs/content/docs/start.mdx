@@ -1,38 +1,25 @@
 ---
 title: 环境搭建与运行
-description: 在 WSL 或 Linux 中构建 NanoJS 可执行文件，或用 Bun 启动本地实例。
+description: 在 WSL 或 Linux 中构建并运行 NanoJS 单文件宿主。
 ---
 
-## 构建 NanoJS 可执行文件
+## 构建与运行
 
-安装 Bun 1.5.0 和 [NanoJS 的 njx 工具](https://jel1yspot.github.io/nanojs/docs/)，确认终端能找到 `bun` 和 `njx`。在仓库根目录执行以下命令。
+开发机准备 Node.js 26、npm 和 [njx](https://jel1yspot.github.io/nanojs/docs/)。在仓库根目录执行以下命令。
 
 ```bash
-bun install --frozen-lockfile
-bun run build:nano
+npm ci
+npm run build
 ./dist-nano/pi-bot --data_path "$HOME/.local/share/pi-bot-nano" --port 3210
 ```
 
-构建脚本通过 njx 获取 NanoJS 0.1.2，用 Bun 打包 TypeScript 和页面，再由 `njx build` 编译宿主并封装资源。首次构建需要联网。运行时会把 WebUI、初始化器和模型脚本解压到用户缓存。部署到相同架构的 Linux 时可直接复制可执行文件，无需复制源码或 node_modules。更换目标平台后请重新构建。
+首次构建时 njx 下载固定的 NanoJS 0.1.2。esbuild 打包宿主、模型协议模块和 WebUI，`njx build` 将字节码与静态资源封装到可执行文件中。可以把该文件复制到相同架构的 Linux 主机，无需安装 Node.js 或 npm 依赖。首次运行会将静态资源和插件初始化器解压到用户缓存，需保证缓存目录可写。
 
-- 默认的 `local/echo`、SQLite、插件管理和 MCP 服务端可以在没有 Bun 的环境运行。加上 `--headless` 仅运行插件宿主。
-- 配置启用的模型提供方、发现和调用模型，以及使用独立 OpenAI 兼容服务的工具循环时，宿主会启动 Bun 子进程运行模型库。请确保服务进程的 PATH 中有 `bun`。插件的 `setup` 在 NanoJS 中执行，依赖 Bun 专用全局对象的插件需要适配。
-- NanoJS 和 Bun 对 `ctx.contexts` 快照使用不同的序列化格式。建议为两者分别指定数据目录。切换前先停机备份。
+模型发现、推理请求、流式响应和工具循环都在 NanoJS 进程内执行。部署时仍需配置实际的模型服务。使用 stdio MCP 或自行调用外部命令的插件时，还需提供相应可执行文件。
 
-首次启动后打开[本地工作台](http://127.0.0.1:3210)，用指定目录下的 `access.key` 登录。也可通过 `PI_BOT_KEY` 提供密钥。执行 `bun run test:nano` 会重新构建并在临时目录运行集成测试。
+从旧版迁移时请先停机备份。旧版非 NanoJS 宿主写入的 `ctx.contexts` 二进制快照不能直接复用，建议指定新目录。已使用 NanoJS 的实例可以沿用原目录，请先核对[模型接口兼容性](/docs/models)。
 
-## 用 Bun 启动
-
-在仓库根目录执行，建议将 SQLite 数据放在 WSL 的 Linux 文件系统。
-
-```bash
-bun --version
-bun install --frozen-lockfile
-bun run build
-bun run start --data_path "$HOME/.local/share/pi-bot" --port 3210
-```
-
-首次启动会生成 `$HOME/.local/share/pi-bot/access.key`。打开[本地工作台](http://127.0.0.1:3210)，输入文件中的访问密钥登录。如果启动前设置了 `PI_BOT_KEY`，直接使用该值，服务不会读取或生成密钥文件。启动日志只提示文件位置。
+首次启动会生成 `$HOME/.local/share/pi-bot-nano/access.key`。打开[本地工作台](http://127.0.0.1:3210)，输入文件中的访问密钥登录。如果启动前设置了 `PI_BOT_KEY`，直接使用该值，服务不会读取或生成密钥文件。启动日志只提示文件位置。
 
 向 `local/echo` 发送一段文字。看到逐步出现的回声就说明前端、事件总线和存储已经连通。它只回显文本，不会推理。
 
@@ -46,6 +33,6 @@ bun run start --data_path "$HOME/.local/share/pi-bot" --port 3210
 
 ## 开发
 
-只运行插件时可执行 `bun run start --headless --data_path "$HOME/.local/share/pi-bot"`。该模式无需构建页面，也不会监听 HTTP 端口。已启用的插件、模型、机器人和定时任务继续运行。切换模式前请关闭使用同一数据目录的实例。插件可通过 [Client API](/docs/client) 访问业务能力。
+只运行插件时可执行 `./dist-nano/pi-bot --headless --data_path "$HOME/.local/share/pi-bot-nano"`。该模式不加载页面，也不会监听 HTTP 端口。已启用的插件、模型、机器人和定时任务继续运行。切换模式前请关闭使用同一数据目录的实例。插件可通过 [Client API](/docs/client) 访问业务能力。
 
-`bun run dev` 在启动时构建 WebUI 并监听后端。修改 `web/` 后重新运行 `bun run build`，然后刷新浏览器。`bun run check` 检查类型，`bun test` 运行离线测试。
+`npm run dev` 监听 src 和 web，每次修改后重建并重启。`npm run check` 检查类型，`npm test` 运行全套测试。只验证独立可执行文件时使用 `npm run test:nano`，该测试在临时目录清空宿主 PATH，使用本地模拟服务验证模型请求。

@@ -6,10 +6,10 @@ description: 用一个 GitHub Raw 地址分发单文件 ESM 包。
 ## 构建发布目录
 
 ```bash
-bun scripts/pack.ts examples/notes dist-plugins/notes
+npm run pack:plugin -- examples/notes dist-plugins/notes
 ```
 
-打包器用 Bun 内联依赖，并把 `plugin.js` 和 `assets/` 里各个文件的 SHA-256 写进安装清单。输出目录应为空，避免旧文件被一起发布。检查 JS、资源和清单里没有凭据。源代码中使用类型导入，避免顶层访问浏览器或服务器专属对象。
+打包器用 esbuild 内联依赖，并把 `plugin.js` 和 `assets/` 里各个文件的 SHA-256 写进安装清单。输出目录应为空，避免旧文件被一起发布。检查 JS、资源和清单里没有凭据。源代码中使用类型导入，避免顶层访问浏览器或服务器专属对象。
 
 ## 在 GitHub 上分发
 

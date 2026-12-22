@@ -133,7 +133,7 @@ const receive = ctx.bot("office", async (message, { signal }) => {
 
 ### OneBot v11
 
-独立项目 `pi-bot-onebot` 使用[正向 WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws.md) 或[反向 Universal WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws-reverse.md)。在开发调试中创建同名插件，把两行配置写到该项目的 `.env.local`，运行 `bun install --frozen-lockfile` 和 `bun run dev`。开发令牌用于上传，OneBot Access Token 在安装后的插件设置中单独填写。
+独立项目 `pi-bot-onebot` 使用[正向 WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws.md) 或[反向 Universal WebSocket](https://github.com/botuniverse/onebot-11/blob/master/communication/ws-reverse.md)。在开发调试中创建同名插件，把两行配置写到该项目的 `.env.local`，按适配器仓库的说明安装依赖并启动开发服务。开发令牌用于上传，OneBot Access Token 在安装后的插件设置中单独填写。
 
 正向默认连接 `ws://127.0.0.1:3001/`。反向默认监听 `ws://127.0.0.1:6700/onebot`，要求双方设置相同的 Access Token。首次连接会绑定机器人 QQ 号，换号请换 Bot ID。私聊与群聊可以分别设置白名单，留空代表该类全部允许。手动频道使用 `private:用户QQ号` 和 `group:群号`。
 

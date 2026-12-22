@@ -1,29 +1,29 @@
 # Pi Bot
 
-基于 TypeScript 的单用户本地机器人工作台。宿主可用 NanoJS 构建为可执行文件，也可用 Bun 直接运行。聊天、模型提供方、平台接入和业务逻辑通过事件通信。
+基于 TypeScript 的单用户本地机器人工作台。宿主和模型调用都在 NanoJS 进程中运行。聊天、模型提供方、平台接入和业务逻辑通过事件通信。
 
 [文档主页](https://jel1yspot.github.io/pi-bot/) · [开发指南](https://jel1yspot.github.io/pi-bot/docs/) · [插件 API](https://jel1yspot.github.io/pi-bot/docs/context/) · [LLM 文档](https://jel1yspot.github.io/pi-bot/llms-full.txt) · [下载发布包](https://github.com/Jel1ySpot/pi-bot/releases/latest)
 
 ## 构建 NanoJS 可执行文件
 
-在 WSL 或 Linux 中准备 Bun 1.5.0 和 [njx](https://jel1yspot.github.io/nanojs/docs/)。首次构建会下载固定版本的 NanoJS 0.1.2 和构建工具。
+在 WSL 或 Linux 中准备 Node.js 26、npm 和 [njx](https://jel1yspot.github.io/nanojs/docs/)。首次构建会下载固定版本的 NanoJS 0.1.2 和构建工具。
 
 ```bash
-bun install --frozen-lockfile
-bun run build:nano
+npm ci
+npm run build
 ./dist-nano/pi-bot --data_path "$HOME/.local/share/pi-bot-nano" --port 3210
 ```
 
-可执行文件包含 NanoJS、WebUI 和插件初始化器。默认回声和插件宿主可以独立运行。模型服务的配置校验、发现、推理和 OpenAI 兼容服务的工具调用需要在 PATH 中保留 Bun。建议使用独立数据目录，两个运行时的插件上下文快照格式不同。运行 `bun run test:nano` 可重新构建并在临时目录验证。详见[环境搭建与运行](docs/content/docs/start.mdx)。
+可执行文件包含 NanoJS、模型引擎、WebUI 和插件初始化器。运行时无需另装 JavaScript 环境。模型推理请求直接发送给配置的服务。执行 `npm run test:nano` 可在空 PATH 下验证独立运行。迁移旧数据前请先备份并查看[模型兼容说明](docs/content/docs/models.mdx)和[启动指南](docs/content/docs/start.mdx)。
 
-## 从 Bun 发布包运行
+## 从发布包运行
 
-在 x64 WSL 或 Linux 中安装 Bun 1.5.0，解压后进入 `pi-bot-0.3.0`。包内提供当前平台的原生依赖和构建好的 WebUI，无需再安装 npm 依赖。其他平台请从源码构建。
+解压匹配 CPU 架构的 Linux 发布包，在解压目录执行以下命令。附带的静态文档也可用 Node.js 26 本地预览。
 
 ```bash
-bun src/main.ts --data_path "$HOME/.local/share/pi-bot" --port 3210
-# 在另一个终端启动随包文档
-bun docs/serve.ts
+./pi-bot --data_path "$HOME/.local/share/pi-bot-nano" --port 3210
+# 可选，在另一终端预览文档
+node docs/serve.ts
 ```
 
 访问 [Pi Bot](http://127.0.0.1:3210)，输入数据目录中首次启动生成的 `access.key`。如已设置 `PI_BOT_KEY`，使用该环境变量的值。默认的 `local/echo` 只回显消息。打开「模型 → 配置服务 → 添加提供方」，选择提供方预设或自定义地址和 API 格式。确认目标服务后填写密钥，选择模型并保存。支持并用多个提供方、自动获取模型列表和高级生成参数。专用平台的授权或外部运行时需要另行准备。
@@ -49,15 +49,15 @@ bun docs/serve.ts
 ## 从源码开发
 
 ```bash
-bun install --frozen-lockfile
-bun run check
-bun test
-bun run dev --data_path "$HOME/.local/share/pi-bot"
+npm ci
+npm run check
+npm test
+npm run dev -- --data_path "$HOME/.local/share/pi-bot"
 ```
 
-开发命令先构建页面再监听服务器代码。修改 WebUI 后执行 `bun run build` 并刷新页面。常规启动用 `bun run start`。也可通过 `DATA_PATH` 和 `PORT` 设置目录与端口，默认使用 `./data`、3210。命令行参数优先。
+开发命令会构建可执行文件并监听 src 和 web 变更。修改代码后会自动重建并重启。常规启动用 `npm run start`。也可通过 `DATA_PATH` 和 `PORT` 设置目录与端口，默认使用 `./data`、3210。命令行参数优先。
 
-首次发布前执行 `bun install --cwd docs --frozen-lockfile` 安装文档依赖。`bun run release` 先做类型检查和测试，再生成带校验文件的 ZIP。压缩包包含 Bun 服务端源码、构建好的前端与文档、说明、依赖许可、插件打包脚本和示例插件。
+首次发布前执行 `npm --prefix docs ci` 安装文档依赖。`npm run release` 先做类型检查和测试，再生成带校验文件的 ZIP。压缩包包含 NanoJS 可执行文件、SDK 源码、构建好的前端与文档、说明、依赖许可、插件打包脚本和示例插件。
 
 ## 开发插件
 
@@ -73,7 +73,7 @@ npm run dev
 
 当前 Pi Bot 实例提供模板和 SDK。保存源码或资源后，Vite 会将新版本发送到宿主，工作台自动重载扩展。插件拥有宿主权限，请保护令牌。调试、撤销令牌和正式打包见 [Vite 开发指南](docs/content/docs/development.mdx)。
 
-参考[架构与维护指南](AGENTS.md)和[共享 Client API](docs/content/docs/client.mdx)。服务端插件的 `ctx.client`、浏览器组件的 `api.client` 和 WebUI 使用同一个异步接口，覆盖聊天、模型、插件管理、统一配置与插件操作。`await ctx.client.settings.list()` 列出应用及所有插件的脱敏配置。只运行机器人时执行 `bun src/main.ts --headless --data_path "$HOME/.local/share/pi-bot"`，不需要前端资源或 HTTP 服务。
+参考[架构与维护指南](AGENTS.md)和[共享 Client API](docs/content/docs/client.mdx)。服务端插件的 `ctx.client`、浏览器组件的 `api.client` 和 WebUI 使用同一个异步接口，覆盖聊天、模型、插件管理、统一配置与插件操作。`await ctx.client.settings.list()` 列出应用及所有插件的脱敏配置。只运行机器人时执行 `./dist-nano/pi-bot --headless --data_path "$HOME/.local/share/pi-bot"`，不需要前端资源或 HTTP 服务。
 
 [SDK](src/sdk.ts) 定义接口。每个插件默认导出一个对象，在 `setup(ctx)` 注册事件、模型、适配器和 UI。可选的 `mount` 在浏览器挂载页面或组件。用 `ctx.signal` 和 `ctx.dispose` 清理外部资源。
 
@@ -91,7 +91,7 @@ ctx.on("bot.message", async (msg, { signal }) => {
 `ctx.on` 与 `ctx.emit` 用于广播，`ctx.handle` 与 `ctx.request` 用于单一响应，`ctx.use` 可拦截两种分发。`ctx.plugins` 与管理页共用安装、配置、热更新、启停和卸载逻辑。生命周期事件包括 `app.ready`、`app.stopping` 和 `plugin.*`。
 
 ```bash
-bun scripts/pack.ts examples/notes dist-plugins/notes
+npm run pack:plugin -- examples/notes dist-plugins/notes
 ```
 
 发布包内的 `plugins/` 已包含打包好的 Telegram、Ask 和便签插件。把单个插件目录内的 `manifest.json`、`plugin.js` 及可选的 `assets/` 发布到 GitHub。将 GitHub Raw 的 HTTPS 清单链接粘贴到「插件 → 安装插件」，确认摘要后配置并启用。
@@ -100,12 +100,12 @@ bun scripts/pack.ts examples/notes dist-plugins/notes
 
 ```bash
 cd docs
-bun install --frozen-lockfile
-bun run build
-bun serve.ts
+npm ci
+npm run build
+npm run serve
 ```
 
-打开[开发指南](http://127.0.0.1:4321/docs)。Fumadocs + Astro 同时构建 HTML、每页 Markdown、`/llms.txt` 和 `/llms-full.txt`。附带的 Bun 服务还支持发送 `Accept: text/markdown` 获取同地址的 Markdown。静态托管时直接访问 `.md` 文件。
+打开[开发指南](http://127.0.0.1:4321/docs)。Fumadocs + Astro 同时构建 HTML、每页 Markdown、`/llms.txt` 和 `/llms-full.txt`。附带的文档服务还支持发送 `Accept: text/markdown` 获取同地址的 Markdown。静态托管时直接访问 `.md` 文件。
 
 - [开发起步](docs/content/docs/first.mdx) · [GitHub 发布](docs/content/docs/publish.mdx)
 - [适配器与消息](docs/content/docs/bots.mdx) · [事件与中间件](docs/content/docs/events.mdx)
