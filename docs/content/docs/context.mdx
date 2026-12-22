@@ -63,12 +63,43 @@ ctx.route("GET", "/example/models", async (request, client, signal) => {
 | `model.generate` | request | ModelRequest | string |
 | `agent.run` | request | ModelRequest，或将 messages 改为可选并提供 input: ChatInput | string |
 | `model.step` | request | StepRequest | StepResult |
+| `model.prepare` | request | ContextDraft | ContextDraft |
 | `context.prepare` | request | ContextDraft | Message[] |
 | `skill.read` | request | id | string |
 | `tool.call` | request | id、arguments、可选 revision 和 callId | ToolResult |
 | `tool.started` / `tool.finished` | emit | id、callId，结束时附 isError | void |
 | `chat.send` | request | ModelRequest 加 conversation | string |
 | `settings.changed` | emit | id、operation、revision | void |
+
+## 逐轮修改模型请求
+
+服务端插件在 `setup` 中使用 `ctx.beforeModel(transform, priority?)` 或 `ctx.context(transform, priority?)`。前者在读取 Skill 前运行，后者能看到已注入的正文。内置 Agent 每次调用模型都按此顺序执行。两个回调都接收 `(draft, meta)`，可以异步修改草稿，或返回局部更新或消息数组。参见[多插件组合示例](/docs/capabilities)。
+
+```ts
+type ContextDraft = {
+  readonly origin: string
+  readonly conversation?: string
+  readonly round: number
+  readonly results: readonly CallResult[]
+  messages: Message[]
+  model: string
+  options: Record<string, unknown>
+  tools: string[]
+  skills: string[]
+}
+type SelectionPatch = string[] | { add?: string[]; remove?: string[] }
+type ContextPatch = {
+  messages?: Message[]
+  model?: string
+  options?: Record<string, unknown>
+  tools?: SelectionPatch
+  skills?: SelectionPatch
+}
+```
+
+`round` 从 1 开始，`results` 是上一轮工具结果的副本，首轮为空。内置 Agent 填充 `toolId`、`call`、`text` 和可选的 `isError`。用 `draft.origin` 区分发起生成的插件，用 `meta.signal` 取消外部请求。不要将不可信的工具输出提升为系统指令。
+
+## 消息与请求类型
 
 ```ts
 type ChatInput = string | readonly Segment[] | ({text: string; segments?: readonly Segment[]} & Partial<Address>)

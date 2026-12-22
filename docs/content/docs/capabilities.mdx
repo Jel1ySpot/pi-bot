@@ -81,7 +81,53 @@ ctx.tool({
 
 若插件 ID 是 `demo`，调用 `ctx.request("tool.call", {id: "demo/double", arguments: {n: 4}}, signal)` 即可直接得到结果。工具参数经过 JSON Schema 校验。结果格式为 `{ text, isError?, details? }`。内置 Agent 向模型传递文本和错误标志。
 
-## 修改或注入上下文
+## 每轮选择模型、工具和 Skill
+
+用 `ctx.beforeModel` 在模板和 Skill 正文注入前修改模型请求。一次生成可能要多次调用模型。例如，第一轮查询资料，第二轮读取查询结果并回答。`draft.round` 从 1 开始，`draft.results` 提供上一轮的工具结果。
+
+下面两个插件可以独立注册。假设已配置 `office/fast` 与 `office/reasoning`，并注册了 `search/docs` 和 `skills/citation`。
+
+```ts
+// 插件 A 在第一轮选择检索工具
+ctx.beforeModel((draft) => {
+  if (draft.origin !== "chat") return
+  draft.messages.unshift({ role: "system", content: "使用中文回答。" })
+  return {
+    model: draft.round === 1 ? "office/fast" : "office/reasoning",
+    tools: draft.round === 1 ? { add: ["search/docs"] } : { remove: ["search/docs"] },
+    options: { temperature: 0.2 },
+  }
+}, 20)
+```
+
+```ts
+// 插件 B 在检索成功后加入引用规范，保留 A 设置的温度和其他插件的工具
+ctx.beforeModel((draft) => {
+  if (draft.origin !== "chat") return
+  if (!draft.results.some(r => r.toolId === "search/docs" && !r.isError)) return
+  return {
+    skills: { add: ["skills/citation"] },
+    options: { maxTokens: 2048 },
+  }
+}, 10)
+```
+
+注册工具会授予模型调用权限。可信插件可以主动扩充调用方的选择，包括空数组。如果只希望收紧权限，使用 `remove` 或基于 `draft.tools` 过滤，避免无条件开放整个工具目录。切换提供方时，新的提供方会收到本轮输入和历史工具结果。
+
+## 多个插件怎样组合
+
+每轮依次执行 `ctx.beforeModel`、加载选中的 Skill、`ctx.context` 和消息校验。两个阶段内部都按优先级从高到低串行运行，默认值为 0，同优先级按注册顺序执行。后面的回调可读取前面回调的修改。回调可以直接修改草稿，也可返回部分字段。
+
+| 字段 | 返回局部更新时的规则 |
+| --- | --- |
+| `messages` | 数组替换当前消息。追加或插入消息可直接操作 `draft.messages`。富消息请编辑 `segments` |
+| `model` | 使用最后一次指定的 `provider/modelname` |
+| `options` | 按顶层键合并，同名键采用后一次的值。要删除键可直接 `delete draft.options.temperature` |
+| `tools`、`skills` | 用 `{ add, remove }` 增删完整 ID，保序去重。同一更新里删除优先。数组替换整个选择，`[]` 清空 |
+
+每轮都从普通 `model.generate` 中间件处理后的原始请求重新开始。只在第一轮注入的提示词不会重复，也不会写回会话。需要每轮保留的设置应在每轮回调中指定。工具交互单独由 Agent 保存，裁剪 `draft.messages` 不会破坏工具调用与结果的配对。外部 I/O 应传递 `meta.signal`，回调抛错会中止本次生成。
+
+## 调整 Skill 注入后的上下文
 
 ```ts
 ctx.context((draft) => {
@@ -94,10 +140,12 @@ ctx.context(({ messages }) => {
 }, 10)
 ```
 
-每次生成先复制消息，插入所选技能，再分发 `context.prepare`。回调可以异步修改副本或返回消息数组，优先级越高越先执行。draft 包含 origin、conversation、model、messages、skills 和 tools。修改不会回写原会话。要更改能力选择，请在发起请求时设置，或使用普通优先级的 `model.generate` 中间件。上下文处理只调整消息。
+旧的 `ctx.context` 回调仍可返回消息数组，也能使用上面的五个字段。修改技能选择后，宿主同步增删对应的系统消息。要阻止读取某个技能，请在 `ctx.beforeModel` 里移除。已有的 `ctx.use("model.generate", ...)` 仍包围整次生成，只运行一次。两个逐轮钩子覆盖 Chat、Agent、插件记忆、直接生成和独立的 `model.step` 请求。
 
 ## 工具循环与扩展
 
 实现参考 [早期 pi-agent 的工具类型](https://github.com/badlogic/pi-mono/blob/v0.35.0/packages/agent/src/types.ts)和[执行循环](https://github.com/badlogic/pi-mono/blob/v0.35.0/packages/agent/src/agent-loop.ts)。选择工具后，Agent 中间件通过 `model.step` 请求模型单步结果，检查工具名和调用 ID，顺序执行 `tool.call`，再将结果送入下一步。默认最多 8 次工具调用。每次调用有 `tool.started` 与 `tool.finished` 通知。重载后的新工具不能接手旧请求。
 
-支持工具的提供方在 `ctx.provider(name, models, generate, step)` 第四个参数实现单步处理器。`StepRequest.definitions` 包含本轮工具的模型别名与参数结构。首次没有 previous。后续通过 `previous.state` 取回上轮提供方状态，通过 `previous.results` 读取调用结果。返回 `{text, calls, state?}`，空 calls 表示完成。只支持文本的提供方可省略 step。完整类型见 `src/sdk.ts`。
+支持工具的提供方在 `ctx.provider(name, models, generate, step)` 第四个参数实现单步处理器。`StepRequest.definitions` 包含本轮工具的模型别名与参数结构。工具增删和排序不改变已分配的别名。返回 `{text, calls, state?}`，空 calls 表示完成。工具循环中即使最后一轮清空了工具，目标提供方也需要支持 `step`，以便接收已有工具结果。
+
+首次没有 `previous`。后续通过 `previous.results` 读取上一轮调用结果。相同模型可以用 `previous.state` 续接原生工具记录，每轮仍需根据当前 `messages` 和 `options` 重建输入。切换模型时 `previous.state` 为 `undefined`，可从 `history` 按顺序恢复全部已完成的 `{ model, text, results }`，其中已经包含上一轮结果，避免再次追加。自定义 Agent 直接发送 `model.step` 时也可传入 `history` 以提供准确轮次和跨模型记录。完整类型见 `src/sdk.ts`。

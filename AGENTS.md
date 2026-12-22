@@ -39,7 +39,8 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/capabilities.ts` 在作用域中注册 `ctx.skill` 和 `ctx.tool`，目录只包含就绪插件的元数据。完整 ID 为 `插件 ID/本地 ID`。通过 `client.capabilities()` 发现，执行通过 `skill.read` 和 `tool.call`。工具参数经 JSON Schema 校验。工具调用时校验运行版本，阻止重载后的工具接手旧调用。
 - `src/skills.ts` 提供内联指令和 `storage/skills/<name>/SKILL.md` 加载。`src/mcp.ts` 通过 stdio 或 Streamable HTTP 将 MCP 工具映射为 `mcp/<服务>/<工具>`。两者都不导入 Chat 或 Agent，也不决定模型能使用哪些能力。stdio 进程与宿主同权限。
 - `src/consumer.ts` 为 Chat 和 Agent 分别注册选择项。调用方通过 `skills` 和 `tools` 指定完整 ID，缺省继承当前消费者的默认值，空数组显式关闭。两者初始为空。直接请求 `model.generate` 不继承任何消费者偏好。Skill 只提供指令，无法隐式授予工具权限。
-- 普通 `model.generate` 中间件之后，优先级 -10000 的处理器复制消息、按需加载指令并请求 `context.prepare`。使用 `ctx.context(transform, priority)` 修改副本，不将临时系统消息写回历史。优先级 -20000 的 `src/agent.ts` 中间件仅在选中工具时调用 `model.step`，校验别名与次数，再依次请求 `tool.call`。提供方只负责协议映射与保留上一轮原生状态。新增能力时覆盖 `tests/capabilities.test.ts` 的隔离、取消、热重载和多轮测试。
+- `src/rounds.ts` 在普通 `model.generate` 中间件之后以优先级 -10000 保存请求基线。每次模型调用从基线复制消息、选项与能力选择，运行 `model.prepare`（`ctx.beforeModel`），按需加载 Skill，再运行 `context.prepare`（`ctx.context`），最后重新校验消息和附件。两个钩子都能修改 messages、tools、skills、model 和 options，按优先级串行合并。保留旧的消息数组返回值及 `context.prepare` 事件输出。修改只对本轮生效。独立 `model.step` 也执行准备流程，内置 Agent 已准备的步骤只执行一次。
+- 优先级 -20000 的 `src/agent.ts` 中间件仅在首轮选中工具时进入循环。每轮按最终选择重建工具定义，整次生成固定工具别名与首次选择的 revision。按当前定义检查模型调用，再依次请求 `tool.call`。`StepRequest.history` 保存跨模型可用的调用与结果，切换模型不转交 `previous.state`。`src/providers.ts` 每轮重建输入消息和参数，只复用原生工具交互记录。修改时覆盖 `tests/rounds.test.ts`、`tests/capabilities.test.ts` 和 `tests/multimodal.test.ts` 的组合、隔离、取消、热重载及实际请求体测试。
 
 ## 插件生命周期与数据
 
