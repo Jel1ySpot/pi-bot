@@ -220,14 +220,14 @@ test("HTTP Client chat -> native model step -> Streamable HTTP MCP -> model resu
       }
       history.push(body)
       const delta =
-        history.length === 1
+        history.length <= 2
           ? {
               role: "assistant",
               tool_calls: [
                 {
                   index: 0,
                   type: "function",
-                  id: "call_a",
+                  id: "call_" + history.length,
                   function: { name: body.tools[0].function.name, arguments: '{"n":8}' },
                 },
               ],
@@ -238,7 +238,7 @@ test("HTTP Client chat -> native model step -> Streamable HTTP MCP -> model resu
         created: 1,
         model: body.model,
         object: "chat.completion.chunk",
-        choices: [{ index: 0, delta, finish_reason: history.length === 1 ? "tool_calls" : "stop" }],
+        choices: [{ index: 0, delta, finish_reason: history.length <= 2 ? "tool_calls" : "stop" }],
       }
       return new Response("data: " + JSON.stringify(data) + "\n\ndata: [DONE]\n\n", {
         headers: { "content-type": "text/event-stream" },
@@ -260,8 +260,23 @@ test("HTTP Client chat -> native model step -> Streamable HTTP MCP -> model resu
     await client.settings.update("model-service", {
       providers: [
         { provider: "remote", api: "openai-completions", base: base + "/v1", models: ["test"] },
+        { provider: "second", api: "openai-completions", base: base + "/v1", models: ["finish"] },
       ],
     })
+    const rounds: number[] = []
+    app.runtime.bus
+      .scope("tuning", AbortSignal.timeout(20000))
+      .use("model.prepare", (draft, next) => {
+        rounds.push(draft.round)
+        draft.messages[0]!.content += "-" + draft.round
+        draft.messages.unshift({ role: "system", content: "round " + draft.round })
+        draft.options.temperature = draft.round / 10
+        if (draft.round === 3) {
+          draft.model = "second/finish"
+          draft.tools = []
+        }
+        return next()
+      })
     const result = await client.chat.send("hello", {
       model: "remote/test",
       tools: ["mcp/remote/double"],
@@ -270,7 +285,19 @@ test("HTTP Client chat -> native model step -> Streamable HTTP MCP -> model resu
     expect(auth).toBe("Bearer preserved-test-key")
     expect(history[0].tools).toHaveLength(1)
     expect(history[1].messages.at(-1)).toMatchObject({ role: "tool", content: "16" })
-    expect(calls).toBe(1)
+    expect(rounds).toEqual([1, 2, 3])
+    expect(calls).toBe(2)
+    expect(history[2].model).toBe("finish")
+    expect(history[2].tools ?? []).toHaveLength(0)
+    for (const [i, body] of history.entries()) {
+      expect(body.temperature).toBe((i + 1) / 10)
+      expect(body.messages[0].content).toBe("round " + (i + 1))
+      expect(body.messages[1].content).toBe("hello-" + (i + 1))
+      expect(
+        body.messages.filter((m: any) => m.role === "tool").map((m: any) => m.tool_call_id),
+      ).toEqual(["call_1", "call_2"].slice(0, i))
+    }
+    expect((await client.chat.history(result.conversation))[0]?.content).toBe("hello")
   } finally {
     await app.close()
     await server.stop(true)
