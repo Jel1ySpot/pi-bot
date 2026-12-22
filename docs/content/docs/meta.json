@@ -13,6 +13,7 @@
     "models",
     "multimodal",
     "memory",
+    "contexts",
     "capabilities",
     "---模块化---",
     "settings",

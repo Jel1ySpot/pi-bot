@@ -1,0 +1,120 @@
+---
+title: 构造与分叉模型上下文
+description: 使用 ctx.contexts 创建独立上下文，从 Agent 工具调用后的检查点继续推理。
+---
+
+## 从空白上下文开始
+
+在服务端插件的 `setup(ctx)` 中创建 `ModelContext`。它由当前插件持有，默认只在内存中保存。它不读取 Chat 历史和应用系统提示词，也不会向工作台写入消息。需要按发送者自动管理持久化对话时，参见[会话上下文](/docs/memory)。
+
+```ts
+const main = ctx.contexts.create({
+  model: "office/fast",
+  middleware: false,
+  options: { temperature: 0.2 },
+})
+main.system("你负责回答群里的技术问题。")
+main.user("如何让一个任务在十分钟后执行？")
+
+const review = main.fork({ model: "office/reasoning", tools: [], skills: [] })
+review.system("列出问题里的约束。")
+const constraints = await review.generate()
+
+// 只把选中的分析结果写回主线。分支的其他消息仍然独立。
+main.user("以下是辅助分析，供参考：\n" + constraints)
+const answer = await main.generate()
+main.save("main")
+```
+
+`generate` 走 `model.generate`，`run` 走 `agent.run`。两者都能使用工具。只有 `run` 在省略 `tools` 或 `skills` 时继承 Agent 默认值。传入 `[]` 显式清空。`middleware: false` 跳过可选中间件，详见[中间件筛选](/docs/context)。
+
+## 在工具调用后分叉
+
+即使关闭所有可选中间件，也能在 `run` 或 `generate` 的单次选项中传入 `onCheckpoint`。每次完成整批工具后，回调收到一个独立分支。宿主等待回调返回再继续下一轮。分支不继承此回调。若回调抛错，原上下文保留刚完成的检查点。
+
+```ts
+const job = ctx.contexts.create({
+  model: "office/fast",
+  middleware: false,
+  tools: ["search/docs"],
+})
+await job.run("查询安装方法", {
+  onCheckpoint(branch) {
+    branch.save("last-search")
+  },
+})
+const savedSearch = ctx.contexts.load("last-search")
+if (savedSearch) {
+  const side = savedSearch.fork({ tools: [] })
+  await side.generate("使用相同的查询结果，给出精简版。")
+}
+```
+
+## 在逐轮钩子中分叉
+
+`ctx.beforeModel` 和 `ctx.context` 回调中的 `draft.fork()` 复制本轮已经准备好的输入。它保留完整的已完成工具批次，并将新分支绑定到注册回调的插件。下面的例子在第一批工具执行完后，让另一个模型检查结果。目标提供方需要支持 `model.step`。
+
+```ts
+ctx.beforeModel(async (draft, { signal }) => {
+  if (draft.origin !== "agent" || draft.round !== 2) return
+  const branch = draft.fork({
+    model: "office/reviewer",
+    tools: [],
+    skills: [],
+    middleware: false,
+  })
+  branch.save("after-first-batch")
+  const verdict = await branch.generate("这些结果足以回答问题吗？只回答 YES 或 NO。", { signal })
+  if (verdict.trim() === "NO") {
+    draft.system("请说明已有证据的局限，避免猜测。")
+  }
+})
+```
+
+普通 `context.fork()` 继承父上下文的中间件设置。`draft.fork()` 默认关闭可选中间件，避免再次进入当前回调。显式开启时应限定来源或排除本插件。分支不继承主线的流式输出回调。需要与主请求一同取消时传入 `meta.signal`。在 Skill 注入后分叉时会按分支的技能选择重新加载正文，避免重复注入。
+
+### 分支保留什么
+
+- `snapshot().agent.history` 按轮保存模型、助手文本、工具调用 ID、别名、参数、结果、错误标志与消息位置。分支继续生成时，追加的问题排在已有工具结果之后。
+- `pins` 固定本次生成中已选择工具的别名和运行版本。已用调用次数、调用 ID 与结果文本总量由完整历史恢复，分叉不会重置预算。
+- 同一模型可用 `previous.state` 续接可复制的提供方私有状态。切换模型时清除传给新模型的私有状态，使用可移植的 `history`。切换前确认新提供方可以接收这些消息、附件、工具参数和结果。
+- 模型完成回答后，活动检查点结束。已完成的调用按顺序存入下一条消息的 `toolRounds`，后续对话会保留这些记录并使用新的调用预算。自定义提供方需要读取这个字段，在对应消息之前发出调用和结果。
+
+### 安全的恢复位置
+
+检查点位于完整工具批次之间。工具执行期间不能分叉、保存或生成快照。不会复制运行中的函数、进程、网络连接或尚未完成的外部操作。不同分支仍可发起新的工具调用，分析分支可用 `tools: []` 限制后续操作。
+
+如果工具批次成功而后续模型调用失败，原对象保留最近的完整检查点，可用 `await context.run()` 重试，无需再次传入用户输入。一个批次内部发生错误时，已经产生的外部副作用无法回滚，重试前请核对工具的幂等性。命名快照需要显式保存，进程异常退出不会自动写入最新状态。
+
+重启或热重载后，旧工具的运行版本会失效。恢复时可用 `saved.fork({ tools: [], middleware: false })` 让模型根据已有结果收尾。即使清空工具，恢复活动检查点也需要已启用的 Agent 和支持单步请求的提供方。
+
+## 快照与存储
+
+```ts
+const snapshot = main.snapshot()
+const independent = ctx.contexts.restore(snapshot)
+main.restore(snapshot)
+const saved = ctx.contexts.load("main")
+if (saved) await saved.generate("继续")
+```
+
+`save(name)` 同步写入数据目录中的 SQLite，同一插件内同名保存会覆盖旧值。单个快照最多 32 MiB。请只使用可结构化克隆的参数及提供方状态。快照可能含敏感消息、工具输出和提供方数据，保存在本地且未加密。不要把凭据、回调和连接句柄放进快照。卸载保留数据，同 ID 的插件重新安装后可读取。用 `ctx.contexts.delete(name)` 显式删除。
+
+## API 速查
+
+| 接口 | 行为 |
+| --- | --- |
+| `ctx.contexts.create(config)` | 必填 `model`，可选 `messages`、`conversation`、`tools`、`skills`、`options`、`middleware` |
+| `ctx.contexts.restore(snapshot)` | 从快照创建独立对象 |
+| `ctx.contexts.load(name)` | 读取已保存的上下文，不存在时返回 `undefined` |
+| `ctx.contexts.list()` / `delete(name)` | 列出当前插件保存的名称或删除指定快照 |
+| `system(text)` | 在开头的系统指令之后插入指令 |
+| `user(input)` / `assistant(text)` | 用户输入可为字符串、消息段数组或 Bot 消息。发送前解析平台附件 |
+| `append(...messages)` / `replace(messages)` / `clear()` | 链式修改消息。清空时同时放弃活动检查点 |
+| `messages` / `history(limits?)` | 返回已提交消息的独立副本。窗口参数为 `maxMessages` 和 `maxChars` |
+| `fork(overrides?)` | 复制分支，可覆盖模型、会话标识、能力选择、中间件策略和生成参数。`options` 按顶层键合并 |
+| `generate(input?, options?)` / `run(input?, options?)` | 可直接生成或追加输入后生成。单次选项支持分支覆盖项以及 `signal`、`delta`，返回完整文本 |
+| `snapshot()` / `restore(snapshot)` / `save(name)` | 取得、原地恢复或保存快照 |
+| `trim(limits)` / `summarize(options?)` | 裁剪历史或异步生成早期对话摘要。摘要默认保留最近六条，可传 `keep` 和 `system` |
+
+同一实例不允许并发写入。并行生成请先分叉。在活动工具检查点完成前，禁止替换、裁剪或概括历史，防止破坏工具消息的配对。

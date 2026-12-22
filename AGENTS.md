@@ -45,6 +45,9 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 
 ## 插件生命周期与数据
 
+- `src/contexts.ts` 为各插件提供 `ctx.contexts`，管理可分叉的模型上下文，独立于 Chat 和 `ctx.memory`。显式保存到 `pi.sqlite` 的 `contexts(owner,name,snapshot)`，按插件 ID 隔离，使用 Bun 结构化序列化，单份最多 32 MiB。快照可能含敏感数据，不进入 Client 快照、日志或 WebUI。
+- `src/checkpoint.ts` 定义进程内的 Agent 续跑控制。`ctx.beforeModel` 与 `ctx.context` 的 `draft.fork()` 绑定到注册钩子的插件，默认禁用可选中间件。仅在完整工具批次之间复制历史、别名、运行版本、调用预算及可克隆的提供方状态。`onCheckpoint` 在下一轮前接收独立分支。切换模型只传可移植记录。完成后用 `Message.toolRounds` 保存紧邻该消息之前的工具交互，活动检查点与归档不能重复发送。参见 `tests/contexts.test.ts` 的跨模型分支、重试、持久化和请求体测试。
+
 - 开发插件使用同一个 `PluginManager` 的 `develop/rotateToken/revokeToken/push`。令牌绑定 ID，持久化仅存摘要。GitHub 和开发包共用路径及哈希校验、配置迁移与回滚。首次推送自动启用，后续保留启停状态。开发包只保留当前版本。不要将令牌放入公开快照或日志。
 - `client.watchPlugins` 以取消信号控制订阅，初次连接和插件变更后通知调用方重新拉取状态，回滚时也要刷新运行版本。HTTP 只负责编码通知流和 multipart 上传。WebUI 依据运行版本重挂载组件。
 - `src/scaffold.ts` 在 `/npm/` 仅提供 `create-pi-bot-plugin` 及本机配套 SDK。发布包与初始化器共用 `scaffoldFiles` 白名单。修改模板后验证 npm 创建、类型检查、Vite 首次同步、代码和资源变更及正式构建。`.env.local` 只由开发脚本读取，不进入构建或发布物。

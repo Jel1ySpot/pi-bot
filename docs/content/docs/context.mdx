@@ -16,6 +16,7 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | `config` / `values` | 清单设置的字符串映射 / 结构化设置 |
 | `settings.register` | [类型推导、校验与自定义表单](/docs/settings) |
 | `memory` | [会话历史、生成、裁剪与摘要](/docs/memory) |
+| `contexts` | [构造、分叉、保存模型上下文及 Agent 工具检查点](/docs/contexts) |
 | `scheduler` | [延迟、定时与持久化任务](/docs/schedule) |
 | `dataPath` | 当前插件可用的绝对路径 |
 | `get<T>(key)` | 读取 JSON 值，缺失时返回 undefined |
@@ -97,8 +98,8 @@ type MiddlewarePolicy = boolean | (MiddlewareFilter & {
 | `model.generate` | request | ModelRequest | string |
 | `agent.run` | request | ModelRequest，或将 messages 改为可选并提供 input: ChatInput | string |
 | `model.step` | request | StepRequest | StepResult |
-| `model.prepare` | request | ContextDraft | ContextDraft |
-| `context.prepare` | request | ContextDraft | Message[] |
+| `model.prepare` | request | RoundDraft | RoundDraft |
+| `context.prepare` | request | RoundDraft | Message[] |
 | `skill.read` | request | id | string |
 | `tool.call` | request | id、arguments、可选 revision 和 callId | ToolResult |
 | `tool.started` / `tool.finished` | emit | id、callId，结束时附 isError | void |
@@ -110,7 +111,7 @@ type MiddlewarePolicy = boolean | (MiddlewareFilter & {
 服务端插件在 `setup` 中使用 `ctx.beforeModel(transform, priority?)` 或 `ctx.context(transform, priority?)`。前者在读取 Skill 前运行，后者能看到已注入的正文。内置 Agent 每次调用模型都按此顺序执行。两个回调都接收 `(draft, meta)`，可以异步修改草稿，或返回局部更新或消息数组。参见[多插件组合示例](/docs/capabilities)。
 
 ```ts
-type ContextDraft = {
+type RoundDraft = {
   readonly origin: string
   readonly conversation?: string
   readonly round: number
@@ -120,6 +121,10 @@ type ContextDraft = {
   options: Record<string, unknown>
   tools: string[]
   skills: string[]
+}
+type ContextDraft = RoundDraft & {
+  system(content: string): void
+  fork(overrides?: ContextOverrides): ModelContext
 }
 type SelectionPatch = string[] | { add?: string[]; remove?: string[] }
 type ContextPatch = {
@@ -141,6 +146,7 @@ type Message = {
   role: "system" | "user" | "assistant"
   content: string
   segments?: Segment[]
+  toolRounds?: ToolRound[]
   source?: Address
 }
 type ModelRequest = {
