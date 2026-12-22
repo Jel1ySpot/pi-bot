@@ -52,7 +52,7 @@ const settings = defineSettings({
   },
 })
 type Server = InferSettings<typeof settings>["servers"][number]
-function transport(server: Server, cwd: string) {
+function transport(server: Server, cwd: string, request: typeof fetch) {
   if (server.transport === "stdio") {
     let env: unknown
     try {
@@ -86,6 +86,7 @@ function transport(server: Server, cwd: string) {
     "MCP 仅支持 HTTPS 或本机 HTTP，请用独立凭据字段",
   )
   return new StreamableHTTPClientTransport(url, {
+    fetch: request,
     requestInit: {
       redirect: "error",
       headers: server.token ? { Authorization: "Bearer " + server.token } : {},
@@ -115,7 +116,7 @@ export const mcp: Builtin = {
       await Promise.all(
         active.map(async (server) => {
           const { id } = server
-          const connection = transport(server, ctx.dataPath)
+          const connection = transport(server, ctx.dataPath, (input, init) => ctx.fetch(input, init))
           const client = new Client(
             { name: "pi-bot", version: "0.1.0" },
             { versionNegotiation: { mode: server.transport === "stdio" ? "legacy" : "auto" } },

@@ -1,4 +1,4 @@
-import type { CallResult, StepRequest, StepResult, Handler } from "./sdk"
+import type { CallResult, StepRequest, StepResult, Handler, Context } from "./sdk"
 import type {
   Context as ProviderContext,
   KnownApi,
@@ -13,6 +13,8 @@ import { ollama } from "./ollama"
 import additional from "./model-presets.json"
 import { defineSettings, type InferSettings, type Message, type Values } from "./sdk"
 import { check } from "./packages"
+import { loopback } from "./proxy"
+import { object } from "./settings"
 import { discover, validateEndpoint } from "./discovery"
 import { wireContent, nativeContent } from "./model-content"
 
@@ -291,10 +293,32 @@ function assistant(
 }
 
 export type Query = { preset: string; base: string; api: string; key: string }
-export function queryModels({ preset, base, api, key }: Query, signal: AbortSignal) {
-  return discover(preset, base, api, key, chatModels(preset), signal)
+export function queryModels(
+  { preset, base, api, key }: Query,
+  signal: AbortSignal,
+  request = fetch,
+) {
+  return discover(preset, base, api, key, chatModels(preset), signal, request)
 }
-export function prepare(p: Profile): Handler<"model.step"> {
+function transport(model: Model, ctx: Context): Options {
+  const url = ctx.proxyUrl
+  if (!url) return {}
+  // The Codex adapter otherwise tries a direct WebSocket before HTTP.
+  if (model.api === "openai-codex-responses") return { fetch: ctx.fetch, transport: "sse" }
+  if (model.api !== "bedrock-converse-stream") return { fetch: ctx.fetch }
+
+  // Bedrock uses its own HTTP handler and reads proxy variables from per-call options.
+  check(model.baseUrl && process.versions.node, "Bedrock 代理需要明确的服务地址和 Node 兼容接口")
+  if (loopback(new URL(model.baseUrl).hostname)) {
+    const proxy = ctx.settings.get("$app").values.proxy
+    if (object(proxy) && proxy.bypassLocal) return { env: { NO_PROXY: "*" } }
+  }
+  check(url.startsWith("http:"), "Amazon Bedrock 仅支持 HTTP 代理")
+  // An empty string would make pi-ai inherit NO_PROXY from the process.
+  return { env: { HTTP_PROXY: url, HTTPS_PROXY: url, NO_PROXY: " " } }
+}
+
+export function prepare(p: Profile, ctx: Context): Handler<"model.step"> {
   const l = p.limits
   const models = new Map(p.models.map((id) => [id, resolveModel(p, id)]))
   const step: Handler<"model.step"> = async (req, { signal }) => {
@@ -319,6 +343,7 @@ export function prepare(p: Profile): Handler<"model.step"> {
           }
         : {}),
       ...req.options,
+      ...transport(model, ctx),
       signal: p.advanced
         ? AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(l.timeout * 1000))])
         : signal,
@@ -425,7 +450,11 @@ export async function nativeStep(
   throw Error("模型连接提前结束")
 }
 
-export function compatibleStep(base: string, key: string): Handler<"model.step"> {
+export function compatibleStep(
+  base: string,
+  key: string,
+  ctx?: Pick<Context, "fetch">,
+): Handler<"model.step"> {
   return (req, { signal }) => {
     const id = req.model.slice(req.model.indexOf("/") + 1)
     const model: Model = {
@@ -440,6 +469,11 @@ export function compatibleStep(base: string, key: string): Handler<"model.step">
       contextWindow: 128000,
       maxTokens: 8192,
     }
-    return nativeStep(model, req, { ...req.options, apiKey: key || "no-key", signal })
+    return nativeStep(model, req, {
+      ...req.options,
+      fetch: ctx?.fetch,
+      apiKey: key || "no-key",
+      signal,
+    })
   }
 }

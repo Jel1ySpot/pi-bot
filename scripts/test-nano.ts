@@ -2,6 +2,7 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { listen } from "../src/platform"
 import { unpack } from "../tests/archive"
+import { proxyFixture } from "../tests/proxy-fixture"
 import assert from "node:assert/strict"
 import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -156,6 +157,10 @@ try {
   const js = Buffer.from(`export default {setup(ctx){
  ctx.action("save",()=>{ctx.contexts.create({model:"local/echo"}).save("saved");return true})
  ctx.action("load",()=>ctx.contexts.load("saved").snapshot().model)
+ ctx.action("proxy",async (_,signal)=>{
+   if(!ctx.proxyUrl) throw Error("Missing proxy")
+   return (await ctx.fetch("http://example.invalid/probe",{method:"POST",body:"test",signal})).json()
+ })
  ctx.tool({id:"check",description:"test",inputSchema:{type:"object"}},()=>({text:"tool-ok"}))
  }}`)
   await client.plugins.push(token, {
@@ -190,6 +195,44 @@ try {
   assert.equal((await app.client.chat.history(conversation)).at(-1)?.content, delta)
   assert.equal(await app.client.call(id, "load"), "local/echo")
   console.log("Restart and persistence passed")
+  const proxy = await proxyFixture()
+  try {
+    for (const url of [proxy.http, proxy.socks]) {
+      await app.client.settings.update("$app", {
+        proxy: { url, username: "user", password: "p@ss" },
+      })
+      assert.deepEqual(await app.client.call(id, "proxy"), { data: [{ id: "proxied" }] })
+      assert.equal(proxy.requests.at(-1)?.body, "test")
+      assert.equal(
+        proxy.requests.at(-1)?.auth,
+        url === proxy.http ? "Basic " + Buffer.from("user:p@ss").toString("base64") : undefined,
+      )
+    }
+    assert.deepEqual(proxy.targets, ["example.invalid:80"])
+    const profile = {
+      provider: "probe",
+      api: "openai-completions",
+      base: mock.url.origin + "/v1",
+      models: ["sample"],
+      key: "fixture",
+    }
+    await app.client.plugins.configure("model-service", { providers: [profile] })
+    for (const url of [proxy.http, proxy.socks]) {
+      await app.client.settings.update("$app", { proxy: { url, bypassLocal: false } })
+      const reply = await app.client.chat.send("test", { model: "probe/sample" })
+      assert.equal(reply.turn.content, "proxied")
+    }
+    await app.client.plugins.configure("model-service", {
+      providers: [{ ...profile, api: "bedrock-converse-stream", base: "https://example.invalid" }],
+    })
+    await app.client.settings.update("$app", { proxy: { url: proxy.http } })
+    await app.client.chat.send("test", { model: "probe/sample" })
+    assert.equal(proxy.targets.at(-1), "example.invalid:443")
+    await app.client.settings.reset("$app")
+    console.log("HTTP and SOCKS5 proxy passed")
+  } finally {
+    proxy.close()
+  }
   const base = mock.url.origin + "/v1"
   const profile = {
     provider: "test",

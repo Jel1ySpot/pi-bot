@@ -130,7 +130,7 @@ export const builtins: Builtin[] = [
           provider!,
           models!.split(",").map((m) => m.trim()),
           async ({ model, messages, options, delta }, { signal }) => {
-            const res = await fetch(url, {
+            const res = await c.fetch(url, {
               method: "POST",
               signal,
               redirect: "error",
@@ -147,7 +147,7 @@ export const builtins: Builtin[] = [
             })
             return completions(res, delta)
           },
-          compatibleStep(base!, key ?? ""),
+          compatibleStep(base!, key ?? "", c),
         )
       },
     },

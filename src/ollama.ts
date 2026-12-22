@@ -35,7 +35,7 @@ export async function ollama(
       messages.push({ role: "user", content, images: images.length ? images : undefined })
     }
   }
-  const response = await fetch(model.baseUrl + "/api/chat", {
+  const response = await (o.fetch ?? fetch)(model.baseUrl + "/api/chat", {
     method: "POST",
     signal: o.signal,
     redirect: "error",

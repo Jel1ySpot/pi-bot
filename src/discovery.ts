@@ -26,6 +26,7 @@ export async function discover(
   key: string,
   catalog: { id: string; api: string; baseUrl: string }[],
   caller: AbortSignal,
+  fetch = globalThis.fetch,
 ) {
   const signal = AbortSignal.any([caller, AbortSignal.timeout(9000)])
   const fallback = distinct(catalog.map((m) => m.id))

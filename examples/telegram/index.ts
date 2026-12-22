@@ -18,7 +18,7 @@ export default {
       throw Error("请检查 Telegram Token 和用户 ID")
     async function call<T>(method: string, body: unknown, signal = ctx.signal): Promise<T> {
       try {
-        const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+        const response = await ctx.fetch("https://api.telegram.org/bot" + token + "/" + method, {
           method: "POST",
           redirect: "error",
           signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),

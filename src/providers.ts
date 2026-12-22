@@ -47,7 +47,11 @@ export const modelService: Builtin = {
           )
           key = saved.key
         }
-        return queryModels({ preset: body.preset, base: body.base, api: body.api, key }, signal)
+        return queryModels(
+          { preset: body.preset, base: body.base, api: body.api, key },
+          signal,
+          c.fetch,
+        )
       })
       for (const p of providers) {
         if (!p.enabled) continue
@@ -58,7 +62,7 @@ export const modelService: Builtin = {
           "Token 上限、尝试次数和 Top K 需为整数，输出上限不能超过上下文",
         )
         check(identifier.test(p.provider), "提供方 ID 必须以小写字母开头")
-        const step = prepare(p)
+        const step = prepare(p, c)
         c.provider(
           p.provider,
           [...new Set(p.models)],

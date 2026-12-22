@@ -61,6 +61,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - 停止时触发 `plugin.stopping`，取消作用域、逆序执行 `ctx.dispose`，再发出 `plugin.stopped`。关机先发 `app.stopping`，终止聊天并逆序停止插件。生命周期观察者有独立超时，观察失败不阻断变更。
 - `--data_path` 优先于 `DATA_PATH`，默认 `./data`。每实例独占该目录。`pi.sqlite` 使用 WAL，保存插件定义、KV、聊天、记忆和定时任务。`packages/` 放已验证的版本，`storage/<id>/` 提供给插件。密钥在数据库中明文保存，勿提交数据或在日志中输出凭据。
 - `src/settings.ts` 统一处理应用组 `$app` 和插件组。静态字段在 `manifest.settings` 中声明，动态字段在 setup 中通过 `ctx.settings.register` 注册。`defineSettings` 与 `InferSettings` 保留递归类型。表单复用 `web/fields.tsx`。读写使用 `settings.list/get/update/reset`。保存携带 revision 防止覆盖并发修改。快照只返回密钥保留标记，绑定地址改变须重新输入。成功后发出 `settings.changed`。
+- `src/proxy.ts` 为每个 Runtime 构造独立的 HTTP 或 SOCKS5 出站代理。`$app.proxy` 保存后对新请求生效，模型、市场下载、HTTP MCP 和服务端插件通过实例的 fetch 发送请求。插件按需读取 `ctx.fetch` 或 `ctx.proxyUrl`，后者可含凭据，禁止写入日志或返回浏览器。Client preferences 排除代理，设置快照对密码脱敏。不要修改全局 fetch、Agent 或进程环境变量。
 - `src/memory.ts` 为业务插件隔离持久化上下文，同一会话串行变更。与工作台的聊天记录分开。`src/scheduler.ts` 的 after/at 随作用域取消，命名任务持久化，停用期间暂停，恢复时处理过期任务，执行前领取并删除，最多执行一次。卸载删除该插件的持久化任务。
 
 ## 开发与交付

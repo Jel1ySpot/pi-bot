@@ -70,6 +70,31 @@ ctx.on("settings.changed", ({ id, operation }) => {
 
 `ctx.plugins.configure(id, changes)` 合并顶层字段，数组和对象应提交完整替换值。运行中的插件会在新作用域执行校验和初始化，失败则尝试恢复旧配置。自定义校验是同步函数，失败请抛出不含密钥的错误。
 
+## 出站代理
+
+打开「设置 → 应用设置 → 出站代理」，填写代理地址并保存。留空恢复直连。地址示例：
+
+| 地址 | 域名解析方式 |
+| --- | --- |
+| `http://127.0.0.1:7890` | 通过 HTTP 代理访问，HTTPS 使用 CONNECT 隧道 |
+| `socks5://127.0.0.1:1080` | 本机解析目标域名 |
+| `socks5h://127.0.0.1:1080` 或 `socks://127.0.0.1:1080` | 代理解析目标域名 |
+
+用户名和密码在独立字段中填写。更改地址或用户名后需重新填写密码。默认直连 `localhost`、`127.0.0.0/8` 和 `[::1]`，方便访问本机模型。取消「本机回环地址直连」后，这些请求也会交给代理。代理连接失败时不会自动改为直连。
+
+设置对新请求生效，覆盖模型发现、模型 HTTP 请求、插件市场与安装下载、远程 MCP 和使用 `ctx.fetch` 的服务端插件。启用代理时 OpenAI Codex 使用 SSE，Amazon Bedrock 仅支持 HTTP 代理，需有明确的服务地址。浏览器、stdio 子进程、插件直接使用的全局 `fetch` 和自建连接不受影响。
+
+服务端插件可在请求时读取 `ctx.proxyUrl`，按需传给自己的网络库，也可调用 `ctx.fetch` 复用宿主的代理和回环直连设置。未配置代理时 `ctx.proxyUrl` 为 `undefined`。请在使用时读取，长期缓存的 URL 或函数不会随设置更新。自建连接的直连规则由插件决定。
+
+```ts
+ctx.action("status", async (_, signal) => {
+  const response = await ctx.fetch("https://example.org/status", { signal })
+  return { ok: response.ok, proxyConfigured: Boolean(ctx.proxyUrl) }
+})
+```
+
+`ctx.proxyUrl` 可能包含编码后的用户名和密码。只安装可信插件，不要把这个值写入日志、事件或返回给浏览器。Client 的 `state().preferences` 不含代理配置，`settings.get("$app")` 的 `values.proxy.password` 只返回保留标记或空字符串。
+
 ## 字段
 
 | 选项 | 说明 |
