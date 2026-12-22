@@ -61,7 +61,12 @@ export function validate(m: Manifest) {
   if (m.settings !== undefined) validateSettings(m.settings)
 }
 export type Download = (url: URL, limit: number, signal?: AbortSignal) => Promise<Uint8Array>
-async function download(url: URL, limit: number, signal = AbortSignal.timeout(20000)) {
+export async function download(
+  url: URL,
+  limit: number,
+  signal = AbortSignal.timeout(20000),
+  fetch = globalThis.fetch,
+) {
   const res = await fetch(url, { redirect: "error", signal })
   check(res.ok && res.body, "下载失败 HTTP " + res.status)
   const bytes: Uint8Array[] = []

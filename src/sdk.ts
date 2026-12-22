@@ -378,7 +378,7 @@ export type Snapshot = {
   plugins: PluginInfo[]
   models: string[]
   threads: Thread[]
-  preferences: InferSettings<typeof import("./settings").appSchema>
+  preferences: Omit<InferSettings<typeof import("./settings").appSchema>, "proxy">
 }
 /** The same asynchronous contract is available in-process and over a transport. */
 export interface Client {
@@ -396,6 +396,10 @@ export type WebMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "
 export type WebHandler = (request: Request, client: Client, signal: AbortSignal) => Maybe<Response>
 export interface Context {
   readonly client: Client
+  /** Server-side HTTP requests using this runtime's current proxy. Pass the caller's signal. */
+  readonly fetch: typeof globalThis.fetch
+  /** Current proxy URL including credentials, or undefined for direct access. Never log or expose it. */
+  readonly proxyUrl: string | undefined
   readonly chat: ChatManager
   call<T = unknown>(plugin: string, action: string, payload?: unknown): Promise<T>
   readonly scheduler: Scheduler

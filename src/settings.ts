@@ -13,6 +13,21 @@ export const appSchema = defineSettings({
   },
   historyLimit: { type: "number", label: "上下文消息数", min: 1, max: 200, default: 80 },
   timeout: { type: "number", label: "生成超时（秒）", min: 1, max: 180, default: 180 },
+  proxy: {
+    type: "object",
+    label: "出站代理",
+    description: "用于模型、插件市场、远程 MCP 和使用 ctx.fetch 的插件。保存后对新请求生效。",
+    properties: {
+      url: {
+        label: "代理地址",
+        placeholder: "http://127.0.0.1:7890 或 socks5://127.0.0.1:1080",
+        description: "留空直连。支持 HTTP、SOCKS5 和 SOCKS5H（由代理解析域名）。",
+      },
+      username: { label: "代理用户名", placeholder: "无需认证时留空" },
+      password: { label: "代理密码", secret: true, bind: ["url", "username"] },
+      bypassLocal: { label: "本机回环地址直连", type: "boolean", default: true },
+    },
+  },
 })
 export function object(v: unknown): v is Values {
   return !!v && typeof v === "object" && !Array.isArray(v)

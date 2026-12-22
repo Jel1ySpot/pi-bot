@@ -8,6 +8,7 @@ import { contextPipeline } from "./rounds"
 import { continuation, type ControlledRequest } from "./checkpoint"
 import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
 import { appSchema } from "./settings"
+import { createProxy } from "./proxy"
 import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
 import type { LifecycleReason, PluginEvent } from "./sdk"
@@ -16,7 +17,7 @@ import { createMemory } from "./memory"
 import { createContexts } from "./contexts"
 import { PluginScheduler } from "./scheduler"
 import { Chat } from "./chat"
-import { Packages, identifier, check, sha, validate } from "./packages"
+import { Packages, identifier, check, sha, validate, download } from "./packages"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { Database } from "./sqlite"
 import { join, resolve } from "node:path"
@@ -77,8 +78,10 @@ export class Runtime {
   private started = false
   private preferences: Values = {}
   private appRevision = "initial"
+  private proxy: ReturnType<typeof createProxy>
   get preferencesView() {
-    return parseSettings(appSchema, this.preferences)
+    const { proxy, ...preferences } = parseSettings(appSchema, this.preferences)
+    return preferences
   }
   private lifecycle = this.bus.scope("$runtime", new AbortController().signal)
   private async notify(event: PluginEvent, def: Definition, reason: LifecycleReason) {
@@ -106,7 +109,11 @@ export class Runtime {
     contextPipeline(this.bus, () => this.capabilities().tools)
     this.root = resolve(path)
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
-    this.packages = packages ?? new Packages(join(this.root, "packages"))
+    this.packages =
+      packages ??
+      new Packages(join(this.root, "packages"), (url, limit, signal) =>
+        download(url, limit, signal, this.proxy?.fetch),
+      )
     this.catalog = new Catalog(this.packages, this.shutdown.signal)
     this.db = new Database(join(this.root, "pi.sqlite"))
     this.db.exec(`PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000;
@@ -120,6 +127,7 @@ export class Runtime {
     if (prefs) {
       const saved = JSON.parse(prefs.value)
       this.preferences = saved.values
+      this.proxy = createProxy(parseSettings(appSchema, this.preferences).proxy)
       this.appRevision = saved.revision
     }
     for (const row of this.db
@@ -264,11 +272,18 @@ export class Runtime {
     )
     const client = this.client(id, signal)
     const contexts = createContexts(this.db, id, signal, events.request)
+    const runtime = this
     return {
       ...events,
       ...extensions(events, id, scope.revision, scope.capabilities, contexts),
       contexts,
       client,
+      get fetch() {
+        return runtime.proxy?.fetch ?? globalThis.fetch
+      },
+      get proxyUrl() {
+        return runtime.proxy?.url
+      },
       chat: this.chat.scope(id, signal),
       call: client.call,
       scheduler: scope.scheduler,
@@ -596,6 +611,7 @@ export class Runtime {
         const updated =
           values === null ? {} : configure(appSchema, this.preferences, values, this.appRevision)
         const parsed = parseSettings(appSchema, updated)
+        const proxy = createProxy(parsed.proxy)
         check(
           Number.isInteger(parsed.historyLimit) && Number.isInteger(parsed.timeout),
           "历史条数和超时必须是整数",
@@ -608,6 +624,7 @@ export class Runtime {
           JSON.stringify({ revision, values: updated }),
         ])
         this.preferences = updated
+        this.proxy = proxy
         this.appRevision = revision
       } else {
         const d = this.find(id)
@@ -638,7 +655,7 @@ export class Runtime {
           id,
           name: "应用设置",
           schema: appSchema,
-          values: this.preferencesView,
+          values: publicValues(appSchema, this.preferences, this.appRevision),
           revision: this.appRevision,
         })
       const d = this.find(id),
