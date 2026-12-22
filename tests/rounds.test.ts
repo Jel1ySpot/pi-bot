@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test"
+import { setTimeout as sleep } from "node:timers/promises"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -62,7 +64,7 @@ test("caller policies isolate every tool round, preserve explicit Skills and lea
     plugin("demo", (c) => {
       c.skill({ id: "rule", description: "" }, () => "rule")
       c.tool(tool("a"), async () => {
-        await Bun.sleep(1)
+        await sleep(1)
         return { text: "result" }
       })
       c.bot("demo", () => {}, { media: () => "data:image/png;base64,AQID" })

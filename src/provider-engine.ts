@@ -1,78 +1,93 @@
 import type { CallResult, StepRequest, StepResult, Handler } from "./sdk"
-import {
-  getBundledModels,
-  getBundledProviders,
-  PROVIDER_DESCRIPTORS,
-  STANDARD_EFFORTS,
-  type Model,
-} from "@oh-my-pi/pi-catalog"
-import { buildModel } from "@oh-my-pi/pi-catalog/build"
-import { getDefaultModelDiscoveryBaseUrl } from "@oh-my-pi/pi-catalog/provider-models/cache-provider-id"
-import {
-  isBuiltinApi,
-  streamSimple,
-  type Context as ProviderContext,
-  type KnownApi,
-} from "@oh-my-pi/pi-ai"
+import type {
+  Context as ProviderContext,
+  KnownApi,
+  Model as ChatModel,
+  SimpleStreamOptions,
+  StreamFunction,
+} from "@earendil-works/pi-ai"
+import { getBuiltinProviders, getBuiltinModels } from "@earendil-works/pi-ai/providers/all"
+import { THINKING_LEVELS as STANDARD_EFFORTS } from "@earendil-works/pi-ai/providers/model-schema"
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript"
+import { ollama } from "./ollama"
+import additional from "./model-presets.json"
 import { defineSettings, type InferSettings, type Message, type Values } from "./sdk"
 import { check } from "./packages"
 import { discover, validateEndpoint } from "./discovery"
 import { wireContent, nativeContent } from "./model-content"
 
-export const formats = [
-  "openai-completions",
-  "openai-responses",
-  "anthropic-messages",
-  "google-generative-ai",
-  "openrouter",
-  "openai-codex-responses",
-  "azure-openai-responses",
-  "bedrock-converse-stream",
-  "google-vertex",
-  "google-interactions",
-  "ollama-chat",
-  "kiro-api",
-  "cursor-agent",
-  "gitlab-duo-agent",
-  "devin-agent",
-  "antigravity-acp",
-  "apple-foundation-models",
-] as const satisfies readonly KnownApi[]
-const exhaustive: Exclude<KnownApi, (typeof formats)[number]> extends never ? true : never = true
+const engines = {
+  "openai-completions": () => import("@earendil-works/pi-ai/api/openai-completions"),
+  "openai-responses": () => import("@earendil-works/pi-ai/api/openai-responses"),
+  "anthropic-messages": () => import("@earendil-works/pi-ai/api/anthropic-messages"),
+  "google-generative-ai": () => import("@earendil-works/pi-ai/api/google-generative-ai"),
+  "openai-codex-responses": () => import("@earendil-works/pi-ai/api/openai-codex-responses"),
+  "azure-openai-responses": () => import("@earendil-works/pi-ai/api/azure-openai-responses"),
+  "bedrock-converse-stream": () => import("@earendil-works/pi-ai/api/bedrock-converse-stream"),
+  "google-vertex": () => import("@earendil-works/pi-ai/api/google-vertex"),
+  "google-interactions": () => import("@earendil-works/pi-ai/api/google-interactions"),
+  "mistral-conversations": () => import("@earendil-works/pi-ai/api/mistral-conversations"),
+  "pi-messages": () => import("@earendil-works/pi-ai/api/pi-messages"),
+} satisfies Record<KnownApi, unknown>
+type Model = ChatModel<KnownApi | "ollama-chat">
+export type Options = SimpleStreamOptions & {
+  topP?: number
+  topK?: number
+  frequencyPenalty?: number
+  presencePenalty?: number
+  stopSequences?: string[]
+}
+export const formats = [...Object.keys(engines), "openrouter", "ollama-chat"]
 const defaults: Record<string, string> = {
+  ollama: "http://127.0.0.1:11434",
   "lm-studio": "http://127.0.0.1:1234/v1",
   siliconflow: "https://api.siliconflow.com/v1",
   "siliconflow-cn": "https://api.siliconflow.cn/v1",
   "singularityapi-dev": "https://api.singularityapi.dev/v1",
   "singularityapi-tech": "https://api.singularityapi.tech/v1",
 }
-const providers = new Set([
-  ...getBundledProviders(),
-  ...PROVIDER_DESCRIPTORS.map((p) => p.providerId),
-  "kiro",
-  "apple-foundation-models",
-])
+const catalog = new Map<string, Model[]>(
+  getBuiltinProviders().map((id) => [id, getBuiltinModels(id)]),
+)
+// Keep compatible endpoints from the previous catalog. The first route also covers
+// newly discovered models. Other routes apply only to the listed model IDs.
+for (const [provider, routes] of Object.entries(additional)) {
+  if (catalog.has(provider)) continue
+  catalog.set(
+    provider,
+    routes.flatMap(({ api, baseUrl, models }) => {
+      check(Object.hasOwn(engines, api) || api === "ollama-chat", "无效预设协议")
+      validateEndpoint(baseUrl)
+      return models.map((id): Model => ({
+        id,
+        name: id,
+        provider,
+        api: api as Model["api"],
+        baseUrl,
+        input: ["text", "image"],
+        reasoning: false,
+        contextWindow: 128000,
+        maxTokens: 8192,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      }))
+    }),
+  )
+}
 function chatModels(id: string) {
-  return getBundledModels(id).filter((m) => isBuiltinApi(m.api))
+  return catalog.get(id) ?? []
 }
 export const presets: Record<string, Values> = {
   custom: { provider: "", api: "openai-completions", base: "", models: [""], key: "" },
 }
-for (const id of [...providers].sort()) {
-  const models = chatModels(id)
-  if (!models.length && getBundledModels(id).length) continue
-  const main = PROVIDER_DESCRIPTORS.find((p) => p.providerId === id)?.defaultModel
-  const api =
-    id === "ollama"
-      ? "ollama-chat"
-      : id === "kiro"
-        ? "kiro-api"
-        : id === "apple-foundation-models"
-          ? "apple-foundation-models"
-          : "openai-completions"
-  const base = models.length ? "" : (defaults[id] ?? getDefaultModelDiscoveryBaseUrl(id) ?? "")
-  const model = models.find((m) => m.id === main)?.id ?? models[0]?.id ?? main ?? ""
-  presets[id] = { provider: id, api: models.length ? "auto" : api, models: [model], base, key: "" }
+for (const id of [...new Set([...catalog.keys(), ...Object.keys(defaults)])].sort()) {
+  const first = chatModels(id)[0]
+  presets[id] = {
+    provider: id,
+    api: first ? "auto" : id === "ollama" ? "ollama-chat" : "openai-completions",
+    models: [first?.id ?? ""],
+    base: defaults[id] ?? "",
+    key: "",
+  }
 }
 export const providerSettings = defineSettings({
   providers: {
@@ -184,36 +199,31 @@ export type Profile = InferSettings<typeof providerSettings>["providers"][number
 function resolveModel(p: Profile, id: string): Model {
   const known = chatModels(p.preset).find((m) => m.id === id)
   const fallback = chatModels(p.preset)[0]
-  const api = p.api === "auto" ? (known?.api ?? fallback?.api) : p.api
-  check(api && isBuiltinApi(api), "请指定 API 格式")
+  const format = p.api === "auto" ? (known?.api ?? fallback?.api) : p.api
+  const api = format === "openrouter" ? "openai-completions" : format
+  check(api && (api === "ollama-chat" || Object.hasOwn(engines, api)), "请指定支持的 API 格式")
   const baseUrl = p.base.trim().replace(/\/+$/, "") || known?.baseUrl || fallback?.baseUrl || ""
   if (p.base) validateEndpoint(baseUrl)
   if (
     !known &&
-    ![
-      "apple-foundation-models",
-      "azure-openai-responses",
-      "kiro-api",
-      "bedrock-converse-stream",
-      "google-vertex",
-    ].includes(api)
+    !["azure-openai-responses", "bedrock-converse-stream", "google-vertex"].includes(api)
   )
     check(baseUrl, "请填写 Base URL")
   const { contextWindow, maxTokens } = p.limits
   if (known && known.api === api)
     return { ...known, baseUrl, ...(p.advanced ? { contextWindow, maxTokens } : {}) }
-  return buildModel({
+  return {
     id,
     name: id,
-    api,
+    api: api as Model["api"],
     provider: p.preset === "custom" ? "pi-bot-custom" : p.preset,
     baseUrl,
-    input: ["text", "image", "audio"],
+    input: ["text", "image"],
     reasoning: false,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow,
     maxTokens,
-  })
+  }
 }
 function appendResults(messages: ProviderContext["messages"], results: CallResult[]) {
   for (const { call, text, isError } of results)
@@ -227,7 +237,7 @@ function appendResults(messages: ProviderContext["messages"], results: CallResul
     })
 }
 function context(messages: Message[], model: Model, mapped: boolean) {
-  const history: ProviderContext = { systemPrompt: [], messages: [] }
+  const history: ProviderContext = { systemPrompt: "", messages: [] }
   const positions = [0]
   for (const message of messages) {
     for (const round of message.toolRounds ?? []) {
@@ -236,7 +246,8 @@ function context(messages: Message[], model: Model, mapped: boolean) {
     }
     const { role, content } = message
     const timestamp = Date.now()
-    if (role === "system") history.systemPrompt!.push(content)
+    if (role === "system")
+      history.systemPrompt = [history.systemPrompt, content].filter(Boolean).join("\n\n")
     else if (role === "user")
       history.messages.push({
         role,
@@ -262,7 +273,11 @@ function assistant(
     stopReason: results.length ? "toolUse" : "stop",
     content: [
       ...(content ? [{ type: "text" as const, text: content }] : []),
-      ...results.map(({ call }) => ({ type: "toolCall" as const, ...call })),
+      ...results.map(({ call }) => ({
+        type: "toolCall" as const,
+        ...call,
+        arguments: call.arguments as import("@earendil-works/pi-ai").ToolCall["arguments"],
+      })),
     ],
     usage: {
       input: 0,
@@ -279,7 +294,7 @@ export type Query = { preset: string; base: string; api: string; key: string }
 export function queryModels({ preset, base, api, key }: Query, signal: AbortSignal) {
   return discover(preset, base, api, key, chatModels(preset), signal)
 }
-export function prepare(p: Profile, _signal: AbortSignal): Handler<"model.step"> {
+export function prepare(p: Profile): Handler<"model.step"> {
   const l = p.limits
   const models = new Map(p.models.map((id) => [id, resolveModel(p, id)]))
   const step: Handler<"model.step"> = async (req, { signal }) => {
@@ -289,7 +304,7 @@ export function prepare(p: Profile, _signal: AbortSignal): Handler<"model.step">
       ...(p.advanced
         ? {
             maxTokens: l.maxTokens,
-            maxHttpAttempts: l.attempts,
+            maxRetries: l.attempts - 1,
             reasoning: STANDARD_EFFORTS.find((e) => e === l.reasoning),
             stopSequences: l.stopSequences.length ? l.stopSequences : undefined,
           }
@@ -307,7 +322,9 @@ export function prepare(p: Profile, _signal: AbortSignal): Handler<"model.step">
       signal: p.advanced
         ? AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(l.timeout * 1000))])
         : signal,
-      apiKey: p.key || (p.base ? "no-key" : undefined),
+      apiKey:
+        p.key ||
+        (p.base ? "no-key" : process.env[p.preset.toUpperCase().replaceAll("-", "_") + "_API_KEY"]),
     })
   }
 
@@ -316,15 +333,12 @@ export function prepare(p: Profile, _signal: AbortSignal): Handler<"model.step">
 export async function nativeStep(
   model: Model,
   req: StepRequest,
-  options: Parameters<typeof streamSimple>[2],
+  options: Options,
 ): Promise<StepResult> {
   for (const msg of req.messages)
     for (const part of msg.segments ?? []) {
-      if (part.type === "image" || part.type === "audio")
-        check(
-          model.input.includes(part.type),
-          model.id + " 未声明支持" + (part.type === "image" ? "图片" : "音频") + "输入",
-        )
+      if (part.type === "image")
+        check(model.input.includes(part.type), model.id + " 未声明支持图片输入")
     }
   const wire = wireContent(model.api, req.messages)
   const { history, positions } = context(req.messages, model, !!wire)
@@ -357,17 +371,33 @@ export async function nativeStep(
       parameters: tool.inputSchema,
     })) as ProviderContext["tools"]
   }
+  if (model.api === "ollama-chat") return ollama(model, history, req, options)
+  const { streamSimple } = await engines[model.api]()
+  const samplingParams = {
+    top_p: options.topP,
+    top_k: options.topK,
+    frequency_penalty: options.frequencyPenalty,
+    presence_penalty: options.presencePenalty,
+    stop: options.stopSequences,
+    ...options.samplingParams,
+  }
+  options = {
+    ...options,
+    samplingParams: Object.fromEntries(
+      Object.entries(samplingParams).filter(([, v]) => v !== undefined),
+    ),
+  }
   let mapped = !wire
-  const stream = streamSimple(
-    model,
-    history,
+  const stream = (streamSimple as StreamFunction<KnownApi, SimpleStreamOptions>)(
+    model as ChatModel<KnownApi>,
+    normalizeContext(history),
     wire
       ? {
           ...options,
-          onPayload: (payload, model, signal) => {
+          onPayload: (payload, model) => {
             const body = wire(payload)
             mapped = true
-            return options?.onPayload?.(body, model, signal) ?? body
+            return options?.onPayload?.(body, model) ?? body
           },
         }
       : options,
@@ -375,11 +405,7 @@ export async function nativeStep(
   let result = ""
   for await (const event of stream) {
     if (event.type === "error")
-      throw Error(
-        "模型请求失败 · " +
-          model.api +
-          (event.error.errorStatus ? " HTTP " + event.error.errorStatus : "，请检查服务地址与凭据"),
-      )
+      throw Error("模型请求失败 · " + model.api + "，请检查服务地址与凭据")
     if (event.type === "text_delta" || event.type === "done")
       check(mapped, "模型接口没有接收多模态内容，请切换 API 格式")
     if (event.type === "text_delta") {
@@ -402,18 +428,18 @@ export async function nativeStep(
 export function compatibleStep(base: string, key: string): Handler<"model.step"> {
   return (req, { signal }) => {
     const id = req.model.slice(req.model.indexOf("/") + 1)
-    const model = buildModel({
+    const model: Model = {
       id,
       name: id,
       api: "openai-completions",
       provider: "pi-bot-custom",
       baseUrl: base.replace(/\/+$/, ""),
-      input: ["text", "image", "audio"],
+      input: ["text", "image"],
       reasoning: false,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 128000,
       maxTokens: 8192,
-    })
+    }
     return nativeStep(model, req, { ...req.options, apiKey: key || "no-key", signal })
   }
 }

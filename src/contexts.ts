@@ -1,5 +1,5 @@
-import type { Database } from "bun:sqlite"
-import { serialize, deserialize } from "bun:jsc"
+import type { Database } from "./sqlite"
+import { serialize, deserialize } from "node:v8"
 import type {
   Context,
   ContextConfig,
@@ -178,7 +178,7 @@ export function createContexts(
     }
     save(name: string) {
       key(name)
-      const bytes = serialize(this.snapshot(), { binaryType: "nodebuffer" })
+      const bytes = serialize(this.snapshot())
       check(bytes.length <= 32 * 1024 * 1024, "上下文快照超过 32 MiB")
       db.run("INSERT OR REPLACE INTO contexts(owner,name,snapshot) VALUES(?,?,?)", [
         owner,

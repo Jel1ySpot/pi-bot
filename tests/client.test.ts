@@ -1,4 +1,8 @@
-import { test, expect } from "bun:test"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { setTimeout as sleep } from "node:timers/promises"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -11,23 +15,23 @@ import { Packages, sha } from "../src/packages"
 
 test("headless CLI stays available without an HTTP listener and closes on SIGTERM", async () => {
   const root = mkdtempSync(join(tmpdir(), "headless-"))
-  const child = Bun.spawn(
-    [process.execPath, "src/main.ts", "--data_path", root, "--headless", "--port", "0"],
-    { stdout: "pipe", stderr: "inherit" },
-  )
+  const child = spawn("dist-nano/pi-bot", ["--data_path", root, "--headless", "--port", "0"], {
+    stdio: ["ignore", "pipe", "inherit"],
+  })
+  const exited = once(child, "exit")
   try {
-    const first = await child.stdout.getReader().read()
-    expect(new TextDecoder().decode(first.value)).toContain("headless")
-    await Bun.sleep(80)
+    const [first] = await once(child.stdout, "data")
+    expect(String(first)).toContain("headless")
+    await sleep(80)
     expect(child.exitCode).toBeNull()
     child.kill("SIGTERM")
-    expect(await child.exited).toBe(0)
+    expect((await exited)[0]).toBe(0)
   } finally {
     if (child.exitCode === null) child.kill()
-    await child.exited
+    await exited
     rmSync(root, { recursive: true, force: true })
   }
-}, 15000)
+})
 
 const url = "https://raw.githubusercontent.com/org/repo/main/manifest.json"
 function fixture(dir: string) {

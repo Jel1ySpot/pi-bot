@@ -18,7 +18,7 @@ export const modelService: Builtin = {
     files: {},
   },
   plugin: {
-    async setup(c) {
+    setup(c) {
       const { providers } = c.values as { providers: Profile[] }
       c.action("discover", async (body, signal) => {
         check(
@@ -58,7 +58,7 @@ export const modelService: Builtin = {
           "Token 上限、尝试次数和 Top K 需为整数，输出上限不能超过上下文",
         )
         check(identifier.test(p.provider), "提供方 ID 必须以小写字母开头")
-        const step = await prepare(p, c.signal)
+        const step = prepare(p)
         c.provider(
           p.provider,
           [...new Set(p.models)],

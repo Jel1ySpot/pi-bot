@@ -173,7 +173,7 @@ export function nativeContent(message: Message, inputs: readonly string[]) {
       if (text !== undefined) return { type: "text" as const, text }
     }
     check(
-      (p.type === "image" || p.type === "audio") && inputs.includes(p.type) && r.inline,
+      p.type === "image" && inputs.includes(p.type) && r.inline,
       "模型接口不支持此附件或需要内嵌数据：" + p.type,
     )
     return { type: p.type, data: r.data, mimeType: r.mime }

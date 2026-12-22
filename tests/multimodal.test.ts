@@ -1,4 +1,6 @@
-import { test, expect } from "bun:test"
+import { listen } from "../src/platform"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -51,7 +53,7 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
     },
   ])
   const requests: any[] = []
-  const server = Bun.serve({
+  const server = await listen({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(req) {
@@ -143,8 +145,8 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
     const result = await remote.chat.send([large], { model })
     expect(result.turn.content).toBe("ok")
     const stored = (await remote.chat.history(result.conversation))[0]!.segments?.[0]
-    expect(stored?.type === "image" && stored.src === large.src).toBeTrue()
-    expect(requests.at(-1).messages.at(-1).content[0].image_url.url === large.src).toBeTrue()
+    expect(stored?.type === "image" && stored.src === large.src).toBe(true)
+    expect(requests.at(-1).messages.at(-1).content[0].image_url.url === large.src).toBe(true)
     await expect(
       ctx.request("agent.run", { model, input: [{ type: "audio", ref: "x" }] }),
     ).rejects.toThrow("附件缺少数据")
@@ -162,7 +164,7 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
       })
       requests.length = 0
       const reply = await ctx.chat.send([image, file], { model })
-      expect(requests.length, api + " " + reply.turn.content).toBe(1)
+      expect(requests).toHaveLength(1)
       const body = JSON.stringify(requests[0])
       expect(body).toContain(field)
       expect(body).toContain("AQID")
@@ -173,7 +175,7 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
     await app.close()
     rmSync(root, { recursive: true, force: true })
   }
-}, 20000)
+})
 
 test("cancel a pending attachment, then edit only the provider's context copy", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-cancel-media-"))
@@ -226,7 +228,7 @@ test("cancel a pending attachment, then edit only the provider's context copy", 
     await expect(ctx.chat.send("busy", { model, conversation })).rejects.toThrow("会话正在生成")
     ctx.chat.stop(conversation)
     await expect(blocked).rejects.toThrow()
-    expect(signal.aborted).toBeTrue()
+    expect(signal.aborted).toBe(true)
     expect(ctx.chat.history(conversation)).toEqual([])
     const sent = await ctx.chat.send([image], { model, conversation })
     expect(sent.turn.content).toBe("temporary[图片]")

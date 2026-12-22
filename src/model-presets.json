@@ -1,0 +1,567 @@
+{
+  "abliteration": [
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://api.abliteration.ai/v1",
+      "models": ["abliterated-model"]
+    }
+  ],
+  "aiand": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.aiand.com/v1",
+      "models": ["amazon-fmr/ergo"]
+    }
+  ],
+  "aimlapi": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.aimlapi.com/v1",
+      "models": ["Qwen/Qwen2.5-7B-Instruct-Turbo"]
+    }
+  ],
+  "alibaba-coding-plan": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://coding-intl.dashscope.aliyuncs.com/v1",
+      "models": ["MiniMax-M2.5"]
+    }
+  ],
+  "alibaba-token-plan": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+      "models": ["deepseek-v4-pro"]
+    }
+  ],
+  "chutes": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://llm.chutes.ai/v1",
+      "models": ["Qwen/Qwen3.5-27B-TEE"]
+    }
+  ],
+  "cline-pass": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.cline.bot/api/v1",
+      "models": ["cline-free/nemotron-3.5-super-vl"]
+    }
+  ],
+  "commandcode": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.commandcode.ai/provider/v1",
+      "models": ["MiniMaxAI/MiniMax-M2.5"]
+    },
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://api.commandcode.ai/provider/v1",
+      "models": [
+        "MiniMaxAI/MiniMax-M3",
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4-flash-vision-exp",
+        "deepseek/deepseek-v4-pro",
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-fast",
+        "deepseek/deepseek-v4.1-flash-ultrafast",
+        "google/gemini-3.1-flash-lite",
+        "google/gemini-3.5-flash",
+        "google/gemini-3.5-flash-lite",
+        "google/gemini-3.6-flash",
+        "google/gemini-3.8-flash",
+        "google/gemini-4-carbon",
+        "gpt-5.3-codex",
+        "gpt-5.4",
+        "gpt-5.4-mini",
+        "gpt-5.5",
+        "gpt-5.6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-6-astra",
+        "gpt-6-luna",
+        "gpt-6-sol",
+        "gpt-6.1-sol",
+        "gpt-6.1-terra",
+        "meta/muse-ember",
+        "meta/muse-spark-1.1",
+        "meta/muse-spark-1.2",
+        "meta/muse-spark-1.3",
+        "meta/muse-spark-open",
+        "meta/muse-wonder-1.0",
+        "mistral/mistral-large-4",
+        "moonshotai/Kimi-K3",
+        "moonshotai/Kimi-K3.1-Pro",
+        "nvidia/nemotron-3.5-super-vl",
+        "sakana/fugu-ultra",
+        "stealth/glyph-cluster:free",
+        "xai/grok-4.5",
+        "xai/grok-4.6",
+        "xai/grok-4.7",
+        "z-ai/glm-5.3-flashx",
+        "zai-org/GLM-5.2",
+        "zai-org/GLM-5.3"
+      ]
+    },
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://api.commandcode.ai/provider",
+      "models": [
+        "claude-fable-5",
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+        "claude-haiku-4-5-20251001",
+        "claude-haiku-5-5",
+        "claude-opus-4-7",
+        "claude-opus-4-8",
+        "claude-opus-5",
+        "claude-opus-5-5",
+        "claude-sonnet-4-6",
+        "claude-sonnet-5",
+        "claude-sonnet-5-5"
+      ]
+    }
+  ],
+  "coralbricks": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://inference.coralbricks.ai/v1",
+      "models": ["deepseek-v4.1-flash-fast"]
+    }
+  ],
+  "coralbricks-subscription": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://inference.coralbricks.ai/v1",
+      "models": ["amazon-ergo-1.0-value"]
+    }
+  ],
+  "coreweave": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.inference.wandb.ai/v1",
+      "models": ["JetBrains/Mellum2-12B-A2.5B-Instruct"]
+    }
+  ],
+  "deepinfra": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.deepinfra.com/v1/openai",
+      "models": ["ByteDance/Seed-2.0-code"]
+    }
+  ],
+  "firepass": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.fireworks.ai/inference/v1",
+      "models": ["glm-5.2-fast"]
+    }
+  ],
+  "gitlab-duo": [
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://cloud.gitlab.com/ai/v1/proxy/anthropic",
+      "models": ["claude-haiku-4-5-20251001"]
+    },
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://cloud.gitlab.com/ai/v1/proxy/openai/v1",
+      "models": [
+        "duo-chat-gpt-5-2-codex",
+        "duo-chat-gpt-5-codex",
+        "gpt-5-codex",
+        "gpt-5-mini-2025-08-07",
+        "gpt-5.1-2025-11-13"
+      ]
+    },
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://cloud.gitlab.com/ai/v1/proxy/openai/v1",
+      "models": ["duo-chat-gpt-5-1", "duo-chat-gpt-5-2", "duo-chat-gpt-5-mini"]
+    }
+  ],
+  "gmi-cloud": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.gmi-serving.com/v1",
+      "models": ["deepseek-ai/DeepSeek-V4-Flash"]
+    }
+  ],
+  "helmcode": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.helmcode.com/v1",
+      "models": ["deepseek-v4-flash"]
+    }
+  ],
+  "inception": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.inceptionlabs.ai/v1",
+      "models": ["mercury-2"]
+    }
+  ],
+  "kilo": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.kilo.ai/api/gateway",
+      "models": ["ai21/jamba-large-1.7"]
+    }
+  ],
+  "kimi-code": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.kimi.com/coding/v1",
+      "models": ["k3"]
+    }
+  ],
+  "kimi-code-global": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.kimi.ai/coding/v1",
+      "models": ["k3"]
+    }
+  ],
+  "minimax-code": [
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://api.minimax.io/anthropic",
+      "models": ["DeepSeek-Flash"]
+    },
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.minimax.io/v1",
+      "models": ["MiniMax-M2.1-lightning", "MiniMax-M2.5-lightning"]
+    }
+  ],
+  "minimax-code-cn": [
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://api.minimaxi.com/anthropic",
+      "models": ["DeepSeek-Flash"]
+    },
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.minimaxi.com/v1",
+      "models": ["MiniMax-M2.1-lightning", "MiniMax-M2.5-lightning"]
+    }
+  ],
+  "modular": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.modular.com/v1",
+      "models": ["MiniMaxAI/MiniMax-M3.1-Flash"]
+    }
+  ],
+  "moonshot": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.moonshot.ai/v1",
+      "models": ["kimi-k2-0711-preview"]
+    }
+  ],
+  "muse-code": [
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://api.meta.ai/v1",
+      "models": ["muse-ember-1.0"]
+    }
+  ],
+  "nanogpt": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://nano-gpt.com/api/v1",
+      "models": ["Alibaba-NLP/Tongyi-DeepResearch-30B-A3B"]
+    }
+  ],
+  "novita": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.novita.ai/openai/v1",
+      "models": ["deepseek/deepseek-v4-flash-0731"]
+    }
+  ],
+  "ollama-cloud": [
+    {
+      "api": "ollama-chat",
+      "baseUrl": "https://ollama.com",
+      "models": ["beam"]
+    }
+  ],
+  "opencode-zen": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://opencode.ai/inference/v1",
+      "models": ["amazon-ergo-1.0"]
+    },
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://opencode.ai/inference/v1",
+      "models": [
+        "gpt-5",
+        "gpt-5-codex",
+        "gpt-5-nano",
+        "gpt-5.1",
+        "gpt-5.1-codex",
+        "gpt-5.1-codex-max",
+        "gpt-5.1-codex-mini",
+        "gpt-5.2",
+        "gpt-5.2-codex",
+        "gpt-5.3-codex",
+        "gpt-5.3-codex-spark",
+        "gpt-5.4",
+        "gpt-5.4-mini",
+        "gpt-5.4-nano",
+        "gpt-5.4-pro",
+        "gpt-5.5",
+        "gpt-5.5-pro",
+        "gpt-5.6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-6-astra",
+        "gpt-6-luna",
+        "gpt-6-sol",
+        "gpt-6.1-sol",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
+        "gpt-6.3-astra",
+        "grok-4.5",
+        "grok-4.6",
+        "grok-4.7",
+        "grok-build-0.1",
+        "muse-ember-1.0",
+        "muse-ember-1.1-free",
+        "muse-spark-1.2",
+        "muse-spark-1.2-contributor-free",
+        "muse-spark-1.3",
+        "muse-spark-1.3-contributor-free",
+        "muse-wonder-1.0",
+        "subq-savant-1.4-free",
+        "tinsel-alpha-free"
+      ]
+    },
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://opencode.ai/inference",
+      "models": [
+        "claude-3-5-haiku",
+        "claude-fable-5",
+        "claude-fable-5-1",
+        "claude-fable-5-2",
+        "claude-haiku-4-5",
+        "claude-haiku-5-5",
+        "claude-opus-4-1",
+        "claude-opus-4-5",
+        "claude-opus-4-6",
+        "claude-opus-4-7",
+        "claude-opus-4-8",
+        "claude-opus-5",
+        "claude-opus-5-5",
+        "claude-sonnet-4",
+        "claude-sonnet-4-5",
+        "claude-sonnet-4-6",
+        "claude-sonnet-5",
+        "claude-sonnet-5-5",
+        "minimax-m2.5-free",
+        "qwen3.5-plus",
+        "qwen3.6-plus",
+        "qwen3.8-flash",
+        "qwen4-max-free"
+      ]
+    },
+    {
+      "api": "google-generative-ai",
+      "baseUrl": "https://opencode.ai/inference/google/v1beta",
+      "models": [
+        "gemini-3-flash",
+        "gemini-3-pro",
+        "gemini-3.1-pro",
+        "gemini-3.5-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+        "gemini-3.7-flash",
+        "gemini-3.8-flash",
+        "gemini-4-argon",
+        "gemini-4-carbon",
+        "gemini-4-hydrogen",
+        "gemini-4-neon"
+      ]
+    }
+  ],
+  "qianfan": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://qianfan.baidubce.com/v2",
+      "models": ["deepseek-v3.2"]
+    }
+  ],
+  "qwen-portal": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://portal.qwen.ai/v1",
+      "models": ["coder-model"]
+    }
+  ],
+  "refuseless": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.refuseless.com/v1",
+      "models": ["deepseek-v4.1-flash-abliterated"]
+    }
+  ],
+  "sakana": [
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://api.sakana.ai/v1",
+      "models": ["fugu"]
+    }
+  ],
+  "sambanova": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.sambanova.ai/v1",
+      "models": ["gpt-oss-120b"]
+    }
+  ],
+  "scaleway": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.scaleway.ai/v1",
+      "models": ["deepseek-v4-flash-0731"]
+    }
+  ],
+  "stencil": [
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://cloud.stencil.so/v1",
+      "models": ["openai/gpt-6-astra"]
+    },
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://cloud.stencil.so/v1",
+      "models": [
+        "deepseek/deepseek-v4.1-flash",
+        "google/gemini-4-carbon",
+        "google/gemini-4-hydrogen",
+        "google/gemini-4-neon",
+        "meta/muse-glimmer-1.5"
+      ]
+    },
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://cloud.stencil.so",
+      "models": [
+        "anthropic/claude-fable-5-2",
+        "anthropic/claude-haiku-5-5",
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-sonnet-5-5"
+      ]
+    }
+  ],
+  "stepfun": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.stepfun.ai/v1",
+      "models": ["step-3.5-flash"]
+    }
+  ],
+  "subq": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.subq.ai/v1",
+      "models": ["subq-savant-1.4"]
+    }
+  ],
+  "synthetic": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.synthetic.new/openai/v1",
+      "models": ["hf:Amazon-FMR/Ergo"]
+    }
+  ],
+  "umans": [
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://api.code.umans.ai",
+      "models": ["umans-coder"]
+    }
+  ],
+  "venice": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://api.venice.ai/api/v1",
+      "models": ["abliteration-abliterated-model-large-flash"]
+    }
+  ],
+  "verda": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://inference.verda.com/v1",
+      "models": ["deepseek-4-1-flash-1017"]
+    }
+  ],
+  "wafer-serverless": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://pass.wafer.ai/v1",
+      "models": ["DeepSeek-V4-Flash-0423"]
+    }
+  ],
+  "xai-oauth": [
+    {
+      "api": "openai-responses",
+      "baseUrl": "https://api.x.ai/v1",
+      "models": ["grok-4.20-0309-non-reasoning"]
+    }
+  ],
+  "yolo-auto": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://yolo-auto.com/v1",
+      "models": ["qwen3.8-27b"]
+    }
+  ],
+  "zenmux": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://zenmux.ai/api/v1",
+      "models": ["alibaba/happywan"]
+    },
+    {
+      "api": "anthropic-messages",
+      "baseUrl": "https://zenmux.ai/api/anthropic",
+      "models": [
+        "anthropic/claude-3.5-haiku",
+        "anthropic/claude-3.5-sonnet",
+        "anthropic/claude-3.7-sonnet",
+        "anthropic/claude-fable-5",
+        "anthropic/claude-fable-5-free",
+        "anthropic/claude-fable-5.1",
+        "anthropic/claude-fable-5.2",
+        "anthropic/claude-haiku-4.5",
+        "anthropic/claude-haiku-5.5",
+        "anthropic/claude-opus-4",
+        "anthropic/claude-opus-4.1",
+        "anthropic/claude-opus-4.5",
+        "anthropic/claude-opus-4.6",
+        "anthropic/claude-opus-4.7",
+        "anthropic/claude-opus-4.8",
+        "anthropic/claude-opus-5",
+        "anthropic/claude-opus-5.5",
+        "anthropic/claude-sonnet-4",
+        "anthropic/claude-sonnet-4.5",
+        "anthropic/claude-sonnet-4.6",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-sonnet-5-free",
+        "anthropic/claude-sonnet-5.5"
+      ]
+    }
+  ],
+  "zhipu-coding-plan": [
+    {
+      "api": "openai-completions",
+      "baseUrl": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "models": ["glm-4.5"]
+    }
+  ]
+}

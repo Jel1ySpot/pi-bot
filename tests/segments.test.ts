@@ -1,4 +1,5 @@
-import { test, expect } from "bun:test"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

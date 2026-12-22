@@ -1,11 +1,12 @@
-import { test, expect } from "bun:test"
+import { listen } from "../src/platform"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { modelService, formats, presets } from "../src/providers"
 import { Runtime } from "../src/runtime"
-import { isBuiltinApi } from "@oh-my-pi/pi-ai"
-import { getBundledModels, getBundledProviders } from "@oh-my-pi/pi-catalog"
+import { getBuiltinModels, getBuiltinProviders } from "@earendil-works/pi-ai/providers/all"
 
 test("upgrade preserves disabled provider profiles and never exposes old labels or keys", async () => {
   const root = mkdtempSync(join(tmpdir(), "profile-upgrade-"))
@@ -36,7 +37,7 @@ test("upgrade preserves disabled provider profiles and never exposes old labels 
     expect(info?.manifest.id).toBe("model-service")
     expect(JSON.stringify(info)).not.toContain("old-label")
     expect(JSON.stringify(info)).not.toContain("test-private")
-    expect(app.db.query("SELECT id FROM plugins WHERE id=?").get(id)).toBeNull()
+    expect(app.db.query("SELECT id FROM plugins WHERE id=?").get(id)).toBeUndefined()
     await app.plugins.enable("model-service")
     expect(app.models()).toEqual(["legacy/one"])
   } finally {
@@ -46,14 +47,14 @@ test("upgrade preserves disabled provider profiles and never exposes old labels 
 })
 
 test("Provider presets cover the installed chat catalog and dispatch custom OpenAI and Ollama formats", async () => {
-  expect(formats.every(isBuiltinApi)).toBe(true)
-  for (const id of getBundledProviders()) {
-    if (getBundledModels(id).some((m) => isBuiltinApi(m.api))) expect(presets[id]).toBeDefined()
+  for (const id of getBuiltinProviders()) {
+    expect(presets[id]).toBeDefined()
+    for (const m of getBuiltinModels(id)) expect(formats).toContain(m.api)
   }
   const seen: string[] = []
   let generation: Record<string, unknown> = {}
   let discoveryAuth: string | null = null
-  const server = Bun.serve({
+  const server = await listen({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -154,4 +155,4 @@ test("Provider presets cover the installed chat catalog and dispatch custom Open
     await server.stop(true)
     rmSync(root, { recursive: true, force: true })
   }
-}, 12000)
+})

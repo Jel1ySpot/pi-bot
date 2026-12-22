@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite"
+import { Database } from "./sqlite"
 import { join } from "node:path"
 import { check, identifier } from "./packages"
 import type { Builtin } from "./runtime"
@@ -56,7 +56,7 @@ export const inbox: Builtin = {
   enabled: true,
   plugin: {
     setup(ctx) {
-      const db = new Database(join(ctx.dataPath, "inbox.sqlite"), { create: true })
+      const db = new Database(join(ctx.dataPath, "inbox.sqlite"))
       ctx.dispose(() => db.close())
       db.exec("PRAGMA busy_timeout=2000")
       db.exec(`

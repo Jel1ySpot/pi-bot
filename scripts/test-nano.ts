@@ -1,3 +1,7 @@
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { listen } from "../src/platform"
+import { unpack } from "../tests/archive"
 import assert from "node:assert/strict"
 import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -11,20 +15,55 @@ const bundle = join(root, "bundle")
 await cp("dist-nano/pi-bot", bundle)
 const data = join(root, "data")
 const key = crypto.randomUUID()
-const mock = Bun.serve({
+const bodies: { path: string; body: any }[] = []
+const received = Promise.withResolvers<void>()
+const cancelled = Promise.withResolvers<void>()
+const mock = await listen({
   hostname: "127.0.0.1",
   port: 0,
   async fetch(req) {
     if (new URL(req.url).pathname === "/v1/models")
       return Response.json({ data: [{ id: "sample" }] })
-    const body = (await req.json()) as { model: string }
+    const path = new URL(req.url).pathname
+    const body = (await req.json()) as any
+    bodies.push({ path, body })
+    if (body.messages?.at(-1)?.content === "cancel-test") {
+      received.resolve()
+      await once(req.signal, "abort")
+      cancelled.resolve()
+      return new Response(null, { status: 204 })
+    }
+    if (path === "/api/chat")
+      return new Response(
+        JSON.stringify({ message: { role: "assistant", content: "ollama-ok" }, done: true }) + "\n",
+      )
+    if (!path.endsWith("/chat/completions"))
+      return Response.json({ error: { message: "end of fixture" } }, { status: 400 })
+    const tool = body.tools?.[0]?.function
+    const call = tool && !body.messages.some((m: any) => m.role === "tool")
     const chunk = {
       id: "chatcmpl-1",
       created: 1,
       model: body.model,
       object: "chat.completion.chunk",
       choices: [
-        { index: 0, delta: { role: "assistant", content: "nano-ok" }, finish_reason: "stop" },
+        {
+          index: 0,
+          delta: call
+            ? {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_test",
+                    type: "function",
+                    function: { name: tool.name, arguments: "{}" },
+                  },
+                ],
+              }
+            : { role: "assistant", content: "nano-ok" },
+          finish_reason: call ? "tool_calls" : "stop",
+        },
       ],
     }
     return new Response("data: " + JSON.stringify(chunk) + "\n\ndata: [DONE]\n\n", {
@@ -32,38 +71,38 @@ const mock = Bun.serve({
     })
   },
 })
-async function launch(withBun = true) {
-  const reserve = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
+async function launch() {
+  const reserve = await listen({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
   const port = String(reserve.port)
   await reserve.stop(true)
-  const child = Bun.spawn([bundle, "--port", port, "--data_path", data], {
+  const child = spawn(bundle, ["--port", port, "--data_path", data], {
     cwd: root,
     env: {
       ...process.env,
-      PATH: withBun ? process.env.PATH : root,
+      PATH: root,
       NANOJS_EXTRACT_DIR: join(root, "cache"),
       PI_BOT_KEY: key,
     },
-    stderr: "inherit",
-    stdout: "pipe",
+    stdio: ["ignore", "pipe", "inherit"],
   })
   const url = "http://127.0.0.1:" + port + "/"
   const client = httpClient(url + "api/", key)
+  const exited = once(child, "exit")
   const close = async () => {
     if (child.exitCode === null) child.kill()
     const timer = setTimeout(() => child.kill(9), 3000)
-    const status = await child.exited
+    const [status] = await exited
     clearTimeout(timer)
     assert.equal(status, 0)
   }
   const timer = setTimeout(() => child.kill(9), 10000)
-  const started = await child.stdout.getReader().read()
+  await Promise.race([once(child.stdout, "data"), exited])
   clearTimeout(timer)
-  if (started.done) throw Error("NanoJS 启动失败")
+  if (child.exitCode !== null) throw Error("NanoJS 启动失败")
   return { url, client, close }
 }
 
-let app = await launch(false)
+let app = await launch()
 try {
   const { url, client } = app
   const page = await (await fetch(url)).text()
@@ -94,7 +133,7 @@ try {
     versions: Record<string, { dist: { tarball: string } }>
   }
   const tar = await fetch(meta.versions[meta["dist-tags"].latest]!.dist.tarball)
-  assert.ok((await new Bun.Archive(await tar.bytes()).files()).has("package/sdk/sdk.ts"))
+  assert.ok((await unpack(await tar.bytes())).has("package/sdk/sdk.ts"))
   for (const p of await client.plugins.list())
     if (p.enabled) assert.ok(p.running, p.manifest.id + " " + p.error)
   let delta = ""
@@ -117,6 +156,7 @@ try {
   const js = Buffer.from(`export default {setup(ctx){
  ctx.action("save",()=>{ctx.contexts.create({model:"local/echo"}).save("saved");return true})
  ctx.action("load",()=>ctx.contexts.load("saved").snapshot().model)
+ ctx.tool({id:"check",description:"test",inputSchema:{type:"object"}},()=>({text:"tool-ok"}))
  }}`)
   await client.plugins.push(token, {
     manifest: {
@@ -173,7 +213,47 @@ try {
   })
   assert.equal(reply.turn.content, "nano-ok")
   assert.equal(streamed, "nano-ok")
-  console.log("Model discovery and streaming passed")
+  const active = crypto.randomUUID()
+  const running = app.client.chat.send("cancel-test", {
+    conversation: active,
+    model: "test/sample",
+  })
+  const deadline = AbortSignal.timeout(6000)
+  const timedOut = once(deadline, "abort").then(() => {
+    throw Error("模型取消超时")
+  })
+  await Promise.race([received.promise, timedOut])
+  await app.client.chat.stop(active)
+  assert.equal((await running).turn.status, "stopped")
+  await Promise.race([cancelled.promise, timedOut])
+  const withTool = await app.client.chat.send("tool", {
+    model: "test/sample",
+    tools: [id + "/check"],
+  })
+  assert.equal(withTool.turn.content, "nano-ok")
+  assert.match(JSON.stringify(bodies.at(-1)!.body.messages.at(-1)), /tool-ok/)
+  await app.client.plugins.configure("model-service", {
+    providers: [{ ...profile, api: "ollama-chat", base: mock.url.origin }],
+  })
+  assert.equal(
+    (await app.client.chat.send("test", { model: "test/sample" })).turn.content,
+    "ollama-ok",
+  )
+  console.log("Model discovery, streaming, tools and Ollama passed")
+  for (const api of [
+    "openai-completions",
+    "openai-responses",
+    "anthropic-messages",
+    "google-generative-ai",
+  ]) {
+    await app.client.plugins.configure("model-service", { providers: [{ ...profile, api }] })
+    bodies.length = 0
+    await app.client.chat.send([{ type: "image", src: "data:image/png;base64,AQID" }], {
+      model: "test/sample",
+    })
+    assert.match(JSON.stringify(bodies), /AQID/, api)
+  }
+  console.log("Multimodal request mapping passed")
 } finally {
   await mock.stop(true)
   await app.close()

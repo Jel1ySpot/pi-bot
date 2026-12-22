@@ -9,8 +9,15 @@ export class Database {
   exec(sql: string) {
     this.db.exec(sql)
   }
-  query(sql: string) {
-    return this.db.prepare(sql)
+  query<Row = Record<string, unknown>, Args extends SQLInputValue[] = SQLInputValue[]>(
+    sql: string,
+  ) {
+    const stmt = this.db.prepare(sql)
+    return {
+      get: (...args: Args) => stmt.get(...args) as Row | undefined,
+      all: (...args: Args) => stmt.all(...args) as Row[],
+      run: (...args: Args) => stmt.run(...args),
+    }
   }
   run(sql: string, args: SQLInputValue[] = []) {
     return this.query(sql).run(...args)

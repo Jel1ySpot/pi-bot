@@ -1,4 +1,7 @@
-import { test, expect } from "bun:test"
+import { writeFile, mkdir } from "node:fs/promises"
+import { listen } from "../src/platform"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -10,10 +13,10 @@ import { httpClient } from "../src/remote"
 
 test("Chat and Agent own independent selections, transform ephemeral context and pin tools", async () => {
   const root = mkdtempSync(join(tmpdir(), "selection-"))
-  await Bun.write(
+  await mkdir(join(root, "storage/skills/file-skill"), { recursive: true })
+  await writeFile(
     join(root, "storage/skills/file-skill/SKILL.md"),
     "---\nname: file-skill\ndescription: testing\n---\nfile body",
-    { createPath: true },
   )
   let ctx!: Context
   const observed: string[] = []
@@ -161,7 +164,7 @@ const rpc = (m: any) => {
 test("MCP stdio connects, allows selected names, validates calls and closes its child", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mcp-stdio-"))
   const script = join(dir, "rpc.js")
-  await Bun.write(
+  await writeFile(
     script,
     `import {createInterface} from "node:readline"
   const rpc=${rpc.toString()}
@@ -197,14 +200,14 @@ test("MCP stdio connects, allows selected names, validates calls and closes its 
     await app.close()
     rmSync(dir, { recursive: true, force: true })
   }
-}, 20000)
+})
 
 test("HTTP Client chat -> native model step -> Streamable HTTP MCP -> model result", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mcp-http-"))
   const history: any[] = []
   let calls = 0,
     auth = ""
-  const server = Bun.serve({
+  const server = await listen({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(req) {
@@ -303,4 +306,4 @@ test("HTTP Client chat -> native model step -> Streamable HTTP MCP -> model resu
     await server.stop(true)
     rmSync(dir, { recursive: true, force: true })
   }
-}, 25000)
+})

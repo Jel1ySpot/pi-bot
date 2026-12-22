@@ -1,4 +1,5 @@
-import { test, expect } from "bun:test"
+import { test } from "node:test"
+import { expect } from "expect"
 import { Bus } from "../src/bus"
 
 test("active child events keep inherited limits but detached tasks start with their own policy", async () => {

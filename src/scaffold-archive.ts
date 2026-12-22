@@ -1,4 +1,4 @@
-import { join } from "node:path"
+import { readFile } from "node:fs/promises"
 export const scaffoldFiles = [
   "package.json",
   "create.mjs",
@@ -11,13 +11,11 @@ export const scaffoldFiles = [
   "template/vite.config.mjs",
   "template/dev.mjs",
 ]
-export async function archive() {
-  const root = join(import.meta.dir, "../create-pi-bot-plugin")
-  const files: Record<string, Bun.BunFile> = {}
-  for (const file of scaffoldFiles) {
-    files["package/" + file] = Bun.file(join(root, file))
-  }
-  for (const file of ["sdk.ts", "settings.ts", "segments.ts"])
-    files["package/sdk/" + file] = Bun.file(join(import.meta.dir, file))
-  return await new Bun.Archive(files, { compress: "gzip" }).bytes()
+export function archive() {
+  return readFile(
+    new URL(
+      process.versions.nanojs ? "./initializer.tgz" : "../dist-nano/initializer.tgz",
+      import.meta.url,
+    ),
+  )
 }

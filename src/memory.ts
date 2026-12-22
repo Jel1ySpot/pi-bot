@@ -1,4 +1,4 @@
-import type { Database } from "bun:sqlite"
+import type { Database } from "./sqlite"
 import type { Context, Memory, Conversation, Message, Generation, WindowOptions } from "./sdk"
 import { check } from "./packages"
 import { userMessage } from "./sdk"

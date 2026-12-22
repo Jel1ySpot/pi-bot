@@ -9,7 +9,7 @@ import {
 export type Frame =
   { type: "delta"; text: string } | { type: "end"; conversation: string; turn: Turn }
 
-/** Fetch transport. Also usable from Bun without importing React or the runtime. */
+/** Fetch transport for browsers and standalone clients. */
 export function httpClient(base = "/api/", key?: string, onUnauthorized?: () => void): Client {
   async function post(route: string, data: unknown = {}, signal?: AbortSignal) {
     const res = await fetch(base + route, {

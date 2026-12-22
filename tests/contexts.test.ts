@@ -1,4 +1,7 @@
-import { test, expect } from "bun:test"
+import { listen } from "../src/platform"
+import { setTimeout as sleep } from "node:timers/promises"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -12,7 +15,7 @@ test("native fork keeps tool pairs before new input, then archives them once for
     main!: ModelContext,
     effects = 0
   const bodies: any[] = []
-  const mock = Bun.serve({
+  const mock = await listen({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -95,7 +98,7 @@ test("native fork keeps tool pairs before new input, then archives them once for
     await mock.stop(true)
     rmSync(dir, { recursive: true, force: true })
   }
-}, 15000)
+})
 
 test("retry after a failed model step resumes at the last completed batch", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ctx-retry-"))
@@ -141,7 +144,7 @@ test("retry after a failed model step resumes at the last completed batch", asyn
     await expect(
       session.run("write", {
         onCheckpoint: async (branch) => {
-          await Bun.sleep(1)
+          await sleep(1)
           branch.system("other").save("retry")
         },
       }),
@@ -369,4 +372,4 @@ test("draft forks resume multiple batches with private state, alias pins, IDs an
     await app.close()
     rmSync(dir, { recursive: true, force: true })
   }
-}, 10000)
+})

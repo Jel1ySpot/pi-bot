@@ -1,4 +1,7 @@
-import { test, expect } from "bun:test"
+import { readFile } from "node:fs/promises"
+import { unpack } from "./archive"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -25,13 +28,13 @@ test("the npm initializer serves only the versioned template and matching SDK", 
     expect(new URL(dist.tarball).origin).toBe(base.origin)
     const bytes = await (await fetch(dist.tarball)).bytes()
     expect("sha512-" + createHash("sha512").update(bytes).digest("base64")).toBe(dist.integrity)
-    const files = await new Bun.Archive(bytes).files()
+    const files = await unpack(bytes)
     expect([...files.keys()].sort()).toEqual(
       [...scaffoldFiles, "sdk/sdk.ts", "sdk/settings.ts", "sdk/segments.ts"]
         .map((path) => "package/" + path)
         .sort(),
     )
-    expect(await files.get("package/sdk/sdk.ts")?.text()).toBe(await Bun.file("src/sdk.ts").text())
+    expect(await files.get("package/sdk/sdk.ts")?.text()).toBe(await readFile("src/sdk.ts", "utf8"))
     expect(await files.get("package/template/gitignore")?.text()).toContain(".env*")
     for (const path of ["vite", "create-pi-bot-plugin/-/private.tgz"])
       expect((await fetch(new URL(path, base))).status).toBe(404)
@@ -137,7 +140,6 @@ for (const http of [false, true])
         rmSync(root, { recursive: true, force: true })
       }
     },
-    15000,
   )
 
 test("development builds and token hashes survive restart", async () => {

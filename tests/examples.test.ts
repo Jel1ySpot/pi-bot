@@ -1,4 +1,7 @@
-import { test, expect } from "bun:test"
+import { readFile } from "node:fs/promises"
+import { setTimeout as sleep } from "node:timers/promises"
+import { test } from "node:test"
+import { expect } from "expect"
 import { tmpdir } from "node:os"
 import { mkdtempSync, rmSync } from "node:fs"
 import { join } from "node:path"
@@ -10,9 +13,7 @@ import { Packages } from "../src/packages"
 test("published Telegram and Ask bundles route only allowed users to a model", async () => {
   const dir = mkdtempSync(join(tmpdir(), "packages-"))
   const original = globalThis.fetch
-  const packages = new Packages(join(dir, "packages"), (url) =>
-    Bun.file(join(dir, url.pathname)).bytes(),
-  )
+  const packages = new Packages(join(dir, "packages"), (url) => readFile(join(dir, url.pathname)))
   const runtime = new Runtime(dir, builtins, packages)
   const p = runtime.plugins
   const sent: Record<string, unknown>[] = []
@@ -44,7 +45,7 @@ test("published Telegram and Ask bundles route only allowed users to a model", a
         )
       }
       polled = true
-      await Bun.sleep(10)
+      await sleep(10)
       const updates = [10, 42].map((n) => ({
         update_id: n,
         message: { message_id: n, from: { id: n }, chat: { id: 7 }, text: "/ask Hi" },

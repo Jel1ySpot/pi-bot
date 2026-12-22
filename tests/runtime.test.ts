@@ -1,4 +1,6 @@
-import { test, expect, afterEach } from "bun:test"
+import { setTimeout as sleep } from "node:timers/promises"
+import { test, afterEach } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -255,7 +257,7 @@ test("scheduled callbacks respect plugin scope and named jobs recover once after
   ctx.scheduler.after(4, () => {
     calls.push("after")
   })
-  await Bun.sleep(25)
+  await sleep(25)
   expect(calls).toEqual(["at", "after"])
   ctx.scheduler.after(200, () => {
     calls.push("leak")
@@ -265,14 +267,14 @@ test("scheduled callbacks respect plugin scope and named jobs recover once after
   ctx.scheduler.schedule("remind", Date.now() + 100, "wake")
   expect(ctx.scheduler.list()).toHaveLength(1)
   await app.close()
-  await Bun.sleep(225)
+  await sleep(225)
   app = new Runtime(path, [plugin])
   await app.start()
-  await Bun.sleep(20)
+  await sleep(20)
   expect(calls).toEqual(["at", "after", "wake"])
   expect(ctx.scheduler.list()).toHaveLength(0)
   await app.plugins.reload("tasks")
-  await Bun.sleep(10)
+  await sleep(10)
   expect(calls).toHaveLength(3)
   await app.close()
 })

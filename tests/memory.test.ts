@@ -1,5 +1,7 @@
-import { test, expect } from "bun:test"
-import { Database } from "bun:sqlite"
+import { setTimeout as sleep } from "node:timers/promises"
+import { test } from "node:test"
+import { expect } from "expect"
+import { Database } from "../src/sqlite"
 import { createMemory } from "../src/memory"
 import { Bus } from "../src/bus"
 test("memory serializes turns, scopes by sender, persists, summarizes and recovers after errors", async () => {
@@ -8,7 +10,7 @@ test("memory serializes turns, scopes by sender, persists, summarizes and recove
   const bus = new Bus().scope("demo", signal)
   bus.handle("model.generate", async (m) => {
     if (m.messages.at(-1)?.content === "fail") throw Error("failed")
-    await Bun.sleep(4)
+    await sleep(4)
     return String(m.messages.length)
   })
   const memory = createMemory(db, "test", signal, bus.request)

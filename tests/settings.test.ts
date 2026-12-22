@@ -1,4 +1,5 @@
-import { test, expect } from "bun:test"
+import { test } from "node:test"
+import { expect } from "expect"
 import { defineSettings, type InferSettings, type Context } from "../src/sdk"
 import {
   configure,

@@ -1,4 +1,6 @@
-import { test, expect } from "bun:test"
+import { setTimeout as sleep } from "node:timers/promises"
+import { test } from "node:test"
+import { expect } from "expect"
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
@@ -140,7 +142,7 @@ test("authenticated plugin routes follow setup, rollback, cancellation and unloa
       signal: AbortSignal.timeout(3000),
     })
     const client = app.runtime.client("tester", AbortSignal.timeout(2000))
-    while (!(await client.call(id, "waiting"))) await Bun.sleep(5)
+    while (!(await client.call(id, "waiting"))) await sleep(5)
     await p.disable(id)
     expect(await (await waiting).text()).toBe("aborted")
     expect((await echo()).status).toBe(404)

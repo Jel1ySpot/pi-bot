@@ -18,7 +18,7 @@ import { PluginScheduler } from "./scheduler"
 import { Chat } from "./chat"
 import { Packages, identifier, check, sha, validate } from "./packages"
 import { randomBytes, timingSafeEqual } from "node:crypto"
-import { Database } from "bun:sqlite"
+import { Database } from "./sqlite"
 import { join, resolve } from "node:path"
 import { mkdirSync } from "node:fs"
 import { readFile, rm } from "node:fs/promises"
@@ -108,7 +108,7 @@ export class Runtime {
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
     this.packages = packages ?? new Packages(join(this.root, "packages"))
     this.catalog = new Catalog(this.packages, this.shutdown.signal)
-    this.db = new Database(join(this.root, "pi.sqlite"), { create: true })
+    this.db = new Database(join(this.root, "pi.sqlite"))
     this.db.exec(`PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=1000;
    CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY, definition TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS scheduled(owner TEXT,id TEXT,name TEXT,at INTEGER,payload TEXT,PRIMARY KEY(owner,id));

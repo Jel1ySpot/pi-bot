@@ -1,4 +1,3 @@
-import { PROVIDER_DESCRIPTORS, type Model } from "@oh-my-pi/pi-catalog"
 import { check } from "./packages"
 import { object } from "./settings"
 
@@ -25,7 +24,7 @@ export async function discover(
   base: string,
   format: string,
   key: string,
-  catalog: Model[],
+  catalog: { id: string; api: string; baseUrl: string }[],
   caller: AbortSignal,
 ) {
   const signal = AbortSignal.any([caller, AbortSignal.timeout(9000)])
@@ -82,12 +81,6 @@ export async function discover(
         )
         if (ids.length) return { ids, live: true }
       }
-    } else if (!base && key) {
-      const desc = PROVIDER_DESCRIPTORS.find((d) => d.providerId === preset)
-      const models = await desc
-        ?.createModelManagerOptions({ apiKey: key })
-        .fetchDynamicModels?.(signal)
-      if (models?.length) return { ids: distinct(models.map((m) => m.id)), live: true }
     }
   } catch {
     caller.throwIfAborted()
