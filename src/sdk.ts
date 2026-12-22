@@ -14,6 +14,8 @@ export type Message = {
   role: "system" | "user" | "assistant"
   content: string
   segments?: Segment[]
+  /** Completed exchanges immediately preceding this message, in managed contexts. */
+  toolRounds?: ToolRound[]
   /** Only used while resolving platform references, removed before inference. */
   source?: Address
 }
@@ -65,7 +67,58 @@ export type Capabilities = { skills: Registered<Skill>[]; tools: Registered<Tool
 export type ToolResult = { text: string; isError?: boolean; details?: unknown }
 export type ToolCall = { id: string; name: string; arguments: Record<string, unknown> }
 export type CallResult = ToolResult & { call: ToolCall; toolId?: string }
-export type ToolRound = { model: string; text: string; results: CallResult[] }
+export type ToolRound = { model: string; text: string; results: CallResult[]; after?: number }
+/** A checkpoint between tool batches, never an in-flight tool execution. */
+export type AgentCheckpoint = {
+  history: ToolRound[]
+  pins: { id: string; name: string; revision: string }[]
+  maxCalls: number
+  state?: unknown
+}
+export type ContextConfig = Selection & {
+  model: string
+  conversation?: string
+  messages?: Message[]
+  options?: Record<string, unknown>
+}
+export type ContextOverrides = Partial<Omit<ContextConfig, "messages">>
+export type ContextInvocation = ContextOverrides & {
+  signal?: AbortSignal
+  delta?: (text: string) => void
+  /** Receives an independent branch after each completed tool batch, before the next model round. */
+  onCheckpoint?: (branch: ModelContext) => Maybe<void>
+}
+export type ContextSnapshot = ContextConfig & {
+  version: 1
+  messages: Message[]
+  agent?: AgentCheckpoint
+}
+export interface ModelContext {
+  readonly messages: Message[]
+  readonly model: string
+  history(options?: WindowOptions): Message[]
+  system(content: string): this
+  user(input: ChatInput): this
+  assistant(content: string): this
+  append(...messages: Message[]): this
+  replace(messages: Message[]): this
+  clear(): this
+  trim(options: WindowOptions): this
+  summarize(options?: ContextInvocation & { keep?: number; system?: string }): Promise<void>
+  fork(overrides?: ContextOverrides): ModelContext
+  snapshot(): ContextSnapshot
+  restore(snapshot: ContextSnapshot): this
+  save(name: string): void
+  generate(input?: ChatInput, options?: ContextInvocation): Promise<string>
+  run(input?: ChatInput, options?: ContextInvocation): Promise<string>
+}
+export interface ContextManager {
+  create(config: ContextConfig): ModelContext
+  restore(snapshot: ContextSnapshot): ModelContext
+  load(name: string): ModelContext | undefined
+  list(): string[]
+  delete(name: string): void
+}
 export type StepRequest = ModelRequest & {
   definitions: (Tool & { name: string })[]
   previous?: { state: unknown; results: CallResult[] }
@@ -73,7 +126,7 @@ export type StepRequest = ModelRequest & {
   history?: ToolRound[]
 }
 export type StepResult = { text: string; calls: ToolCall[]; state?: unknown }
-export type ContextDraft = {
+export type RoundDraft = {
   readonly origin: string
   readonly round: number
   readonly results: readonly CallResult[]
@@ -83,6 +136,11 @@ export type ContextDraft = {
   skills: string[]
   tools: string[]
   options: Record<string, unknown>
+}
+export type ContextDraft = RoundDraft & {
+  system(content: string): void
+  /** Isolated branch owned by this hook's plugin. Middleware defaults to false. */
+  fork(overrides?: ContextOverrides): ModelContext
 }
 export type SelectionPatch = string[] | { add?: string[]; remove?: string[] }
 export type ContextPatch = {
@@ -184,8 +242,8 @@ export interface Events extends PluginEvents {
     string,
   ]
   "model.step": [StepRequest, StepResult]
-  "model.prepare": [ContextDraft, ContextDraft]
-  "context.prepare": [ContextDraft, Message[]]
+  "model.prepare": [RoundDraft, RoundDraft]
+  "context.prepare": [RoundDraft, Message[]]
   "skill.read": [{ id: string }, string]
   "tool.call": [
     { id: string; arguments: Record<string, unknown>; revision?: string; callId?: string },
@@ -349,6 +407,7 @@ export interface Context {
   }
   readonly values: Readonly<Values>
   readonly memory: Memory
+  readonly contexts: ContextManager
   readonly plugins: PluginManager
   readonly id: string
   readonly signal: AbortSignal

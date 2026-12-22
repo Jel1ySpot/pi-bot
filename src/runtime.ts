@@ -3,6 +3,7 @@ import { Catalog } from "./marketplace"
 import { message as rich, mediaSource } from "./segments"
 import { extensions } from "./capabilities"
 import { contextPipeline } from "./rounds"
+import { continuation, type ControlledRequest } from "./checkpoint"
 import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
 import { appSchema } from "./settings"
 import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
@@ -10,6 +11,7 @@ import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, M
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
 import { createMemory } from "./memory"
+import { createContexts } from "./contexts"
 import { PluginScheduler } from "./scheduler"
 import { Chat } from "./chat"
 import { Packages, identifier, check, sha, validate } from "./packages"
@@ -259,9 +261,11 @@ export class Runtime {
       ]),
     )
     const client = this.client(id, signal)
+    const contexts = createContexts(this.db, id, signal, events.request)
     return {
       ...events,
-      ...extensions(events, id, scope.revision, scope.capabilities),
+      ...extensions(events, id, scope.revision, scope.capabilities, contexts),
+      contexts,
       client,
       chat: this.chat.scope(id, signal),
       call: client.call,
@@ -356,7 +360,10 @@ export class Runtime {
         events.handle(
           "model.generate",
           (req, meta) => {
-            check(!req.tools?.length, "请先启用 Agent 工具执行插件")
+            check(
+              !req.tools?.length && !(req as ControlledRequest)[continuation]?.resume,
+              "请先启用 Agent 工具执行插件",
+            )
             return generate(req, meta)
           },
           accepts,

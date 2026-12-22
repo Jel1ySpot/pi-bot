@@ -1,7 +1,11 @@
 import { protocolStage, type Bus } from "./bus"
 import type {
   CallResult,
+  AgentCheckpoint,
   ContextDraft,
+  ContextManager,
+  RoundDraft,
+  ContextOverrides,
   ContextTransform,
   Message,
   Meta,
@@ -14,6 +18,8 @@ import type {
 import { check } from "./packages"
 import { modelMessages } from "./multimodal"
 import { object } from "./settings"
+import { continuation, type ControlledRequest } from "./checkpoint"
+import { insertSystem, withOverrides } from "./contexts"
 
 function ids(list: string[]) {
   check(
@@ -34,7 +40,7 @@ function edit(base: string[], change: SelectionPatch | undefined) {
   return ids([...base, ...ids(change.add ?? [])].filter((id) => !remove.has(id)))
 }
 
-function validate(draft: ContextDraft) {
+function validate(draft: RoundDraft) {
   check(
     typeof draft.model === "string" && /^[a-z][a-z0-9_-]{0,63}\/\S+$/.test(draft.model),
     "模型 ID 无效",
@@ -54,10 +60,56 @@ function validate(draft: ContextDraft) {
 
 // Carried by object spread when a legacy context.prepare middleware replaces the draft.
 const reconcile = Symbol("reconcileSkills")
-type Hydrated = ContextDraft & { [reconcile]?: (current: ContextDraft) => Promise<void> }
+const checkpoint = Symbol("checkpoint")
+type Hydrated = RoundDraft & {
+  [reconcile]?: (current: RoundDraft) => Promise<void>
+  [checkpoint]?: AgentCheckpoint
+}
 
-export async function applyTransform(draft: Hydrated, fn: ContextTransform, meta: Meta) {
-  const update = await fn(draft, meta)
+export async function applyTransform(
+  draft: Hydrated,
+  fn: ContextTransform,
+  meta: Meta,
+  contexts: ContextManager,
+) {
+  // Bind the new branch to the plugin running this callback, not the model caller.
+  const view = { ...draft } as ContextDraft
+  Object.defineProperty(view, "system", {
+    value: (content: string) => insertSystem(view.messages, content),
+  })
+  Object.defineProperty(view, "fork", {
+    value: (overrides: ContextOverrides = {}) => {
+      const { model, conversation, tools, skills, options } = view
+      // The branch hydrates its own selection once, including when forked after injection.
+      const messages = draft[reconcile]
+        ? view.messages.filter(
+            (m) =>
+              !(
+                m.role === "system" &&
+                skills.some((id) => m.content.startsWith("[Skill " + id + "]\n"))
+              ),
+          )
+        : view.messages
+      return contexts.restore(
+        withOverrides(
+          {
+            version: 1,
+            model,
+            conversation,
+            messages,
+            tools,
+            skills,
+            options,
+            middleware: false,
+            agent: draft[checkpoint],
+          },
+          overrides,
+        ),
+      )
+    },
+  })
+  const update = await fn(view, meta)
+  Object.assign(draft, view)
   meta.signal.throwIfAborted()
   if (Array.isArray(update)) draft.messages = structuredClone(update)
   else if (update !== undefined) {
@@ -91,7 +143,12 @@ function inject(messages: Message[], skills: Message[]) {
   messages.splice(i < 0 ? messages.length : i, 0, ...skills)
 }
 
-type Prepare = (round: number, results: CallResult[], signal: AbortSignal) => Promise<ModelRequest>
+type Prepare = (
+  round: number,
+  results: CallResult[],
+  signal: AbortSignal,
+  agent?: AgentCheckpoint,
+) => Promise<ModelRequest>
 export const nextRound = Symbol("nextRound")
 export type PreparedRequest = ModelRequest & { [nextRound]?: Prepare }
 
@@ -112,7 +169,7 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
     return draft.messages
   })
 
-  async function hydrate(draft: ContextDraft, signal: AbortSignal) {
+  async function hydrate(draft: RoundDraft, signal: AbortSignal) {
     let size = 0
     async function read(id: string): Promise<Message> {
       const body = await host.request("skill.read", { id }, signal)
@@ -120,7 +177,7 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
       return { role: "system", content: "[Skill " + id + "]\n" + body }
     }
     const inserted = new Map<string, Message>()
-    async function sync(current: ContextDraft) {
+    async function sync(current: RoundDraft) {
       validate(current)
       // Respect deliberate message filtering. Only add newly selected Skills.
       for (const [id, item] of inserted) {
@@ -155,7 +212,7 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
     const skills = ids(req.skills ?? [])
     const selected = ids(req.tools ?? [])
     const options = copyOptions(req.options ?? {})
-    return async (round, results, active) => {
+    return async (round, results, active, agent) => {
       if (messages.some((m) => m?.source))
         messages = await modelMessages(messages, host.request, active)
       const draft = await host.request(
@@ -170,7 +227,8 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
           skills: [...skills],
           tools: [...selected],
           options: copyOptions(options) as Record<string, unknown>,
-        },
+          [checkpoint]: agent,
+        } as Hydrated,
         active,
       )
       validate(draft)
@@ -189,9 +247,19 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
   host.use(
     "model.generate",
     protocolStage<"model.generate">(async (req, next, { signal, origin }) => {
-      const prepare = pipeline(req, origin)
-      const first: PreparedRequest = await prepare(1, [], signal)
-      if (first.tools?.length) first[nextRound] = prepare
+      const { [continuation]: control, ...base } = req as ControlledRequest
+      const prepare = pipeline(base, origin)
+      const resume = control?.resume
+      const first: PreparedRequest = await prepare(
+        (resume?.history.length ?? 0) + 1,
+        resume?.history.at(-1)?.results ?? [],
+        signal,
+        resume,
+      )
+      if (first.tools?.length || resume) {
+        first[nextRound] = prepare
+        if (control) Object.assign(first, { [continuation]: control })
+      }
       return next(first)
     }),
     -10000,
@@ -208,9 +276,20 @@ export function contextPipeline(bus: Bus, tools: () => Registered<Tool>[]) {
       const last = req.history?.at(-1)
       const round = last ? req.history!.length + 1 : req.previous ? 2 : 1
       const results = req.previous?.results ?? last?.results ?? []
-      const current = await prepare(round, results, signal)
-      const names = new Set(req.definitions.map((def) => def.name))
       const catalog = tools()
+      const resume = results.length
+        ? {
+            history: req.history?.length ? req.history : [{ model: req.model, text: "", results }],
+            maxCalls: 32,
+            state: req.previous?.state,
+            pins: req.definitions.flatMap(({ id, name }) => {
+              const entry = catalog.find((t) => t.id === id)
+              return entry ? [{ id, name, revision: entry.revision }] : []
+            }),
+          }
+        : undefined
+      const current = await prepare(round, results, signal, resume)
+      const names = new Set(req.definitions.map((def) => def.name))
       let index = 0
       const definitions = (current.tools ?? []).map((id) => {
         const original = supplied.get(id)

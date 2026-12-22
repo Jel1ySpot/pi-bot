@@ -115,10 +115,21 @@ function block(format: Format, part: Segment): Record<string, unknown> {
   throw Error("所选接口不支持该输入：" + part.type + " " + mime)
 }
 export function chatPayload(messages: Message[]) {
-  return messages.map(({ role, content, segments }) => ({
-    role,
-    content: segments?.some(isMedia) ? segments.map((p) => block("chat", p)) : content,
-  }))
+  return messages.flatMap(({ role, content, segments, toolRounds }) => [
+    ...(toolRounds ?? []).flatMap((round) => [
+      {
+        role: "assistant",
+        content: round.text,
+        tool_calls: round.results.map(({ call }) => ({
+          type: "function",
+          id: call.id,
+          function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+        })),
+      },
+      ...round.results.map((r) => ({ role: "tool", tool_call_id: r.call.id, content: r.text })),
+    ]),
+    { role, content: segments?.some(isMedia) ? segments.map((p) => block("chat", p)) : content },
+  ])
 }
 
 /** Keep SDK routing, tool-call history and streaming. Only replace the matching original user content. */

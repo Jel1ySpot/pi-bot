@@ -1,4 +1,5 @@
-import type { CallResult, StepRequest, ToolRound } from "./sdk"
+import type { AgentCheckpoint, CallResult, StepRequest, ToolRound } from "./sdk"
+import { continuation, usage, type ControlledRequest } from "./checkpoint"
 import { nextRound, preparedStep, toolAlias, type PreparedRequest } from "./rounds"
 import { consumer } from "./consumer"
 import { protocolStage } from "./bus"
@@ -41,18 +42,29 @@ export const agent: Builtin = {
       ctx.use(
         "model.generate",
         protocolStage<"model.generate">(async (request, next, { signal }) => {
-          if (!request.tools?.length) return next()
-          const { [nextRound]: prepare, ...first } = request as PreparedRequest
-          const history: ToolRound[] = []
+          const {
+            [nextRound]: prepare,
+            [continuation]: control,
+            ...first
+          } = request as PreparedRequest & ControlledRequest
+          const resume = control?.resume
+          if (!request.tools?.length && !resume) return next()
+          const history: ToolRound[] = resume?.history ?? []
           const pinned = new Map<string, { name: string; revision: string }>()
-          let previous: StepRequest["previous"]
-          const called = new Set<string>()
-          let output = 0
+          for (const { id, name, revision } of resume?.pins ?? [])
+            pinned.set(id, { name, revision })
+          const lastResults = history.at(-1)?.results
+          let previous: StepRequest["previous"] = lastResults
+            ? { state: resume?.state, results: lastResults }
+            : undefined
+          const consumed = usage(history)
+          const { called } = consumed
+          let output = consumed.output
+          const limit = Math.min(maxCalls, resume?.maxCalls ?? maxCalls)
+          let current = first
           for (;;) {
             signal.throwIfAborted()
             const last = history.at(-1)
-            const current =
-              last && prepare ? await prepare(history.length + 1, last.results, signal) : first
             const { tools } = await ctx.client.capabilities()
             const definitions = (current.tools ?? []).map((id) => {
               const tool = tools.find((t) => t.id === id)
@@ -79,7 +91,7 @@ export const agent: Builtin = {
               signal,
             )
             if (!result.calls.length) return result.text
-            check(called.size + result.calls.length <= maxCalls, "已达到本次工具调用上限")
+            check(called.size + result.calls.length <= limit, "已达到本次工具调用上限")
             const batch = result.calls.map((call) => {
               const tool = definitions.find((t) => t.name === call.name)
               check(tool, "模型请求了未选择的工具")
@@ -88,6 +100,7 @@ export const agent: Builtin = {
               return { tool, call }
             })
             const results: CallResult[] = []
+            control?.executing?.(result.state, result.calls)
             for (const { tool, call } of batch) {
               const reply = await ctx.request(
                 "tool.call",
@@ -107,8 +120,24 @@ export const agent: Builtin = {
                 isError: reply.isError,
               })
             }
-            history.push({ model: current.model, text: result.text, results })
+            history.push({
+              model: current.model,
+              text: result.text,
+              results,
+              after: current.messages.filter((m) => m.role !== "system").length,
+            })
             previous = { state: result.state, results }
+            const completed: AgentCheckpoint = {
+              history: [...history],
+              state: result.state,
+              maxCalls: limit,
+              pins: [...pinned].map(([id, pin]) => ({ id, ...pin })),
+            }
+            await control?.record?.(completed, first)
+            signal.throwIfAborted()
+            current = prepare
+              ? await prepare(history.length + 1, results, signal, completed)
+              : first
           }
         }),
         -20000,

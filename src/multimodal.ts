@@ -1,5 +1,6 @@
 import { isMedia, mediaLimit, message as richMessage, type Context, type Message } from "./sdk"
 import { check } from "./packages"
+import { usage } from "./checkpoint"
 
 /** Never put the adapter event, channel, resource IDs or platform-specific flags in model input. */
 export async function resolveMessage(
@@ -42,6 +43,11 @@ export async function modelMessages(
   const result: Message[] = []
   for (const m of messages) {
     const resolved = await resolveMessage(m, request, signal)
+    if (m.toolRounds) {
+      check(m.role !== "system" && Array.isArray(m.toolRounds), "工具记录格式无效")
+      usage(m.toolRounds)
+      resolved.toolRounds = structuredClone(m.toolRounds)
+    }
     for (const p of resolved.segments ?? []) if (isMedia(p)) bytes += p.src?.length ?? 0
     check(bytes <= 32 * 1024 * 1024, "上下文中的附件过多，请缩短历史或开启新会话")
     result.push(resolved)

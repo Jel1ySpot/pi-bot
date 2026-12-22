@@ -9,6 +9,7 @@ export function extensions(
   owner: string,
   revision: string,
   entries: Capabilities,
+  contexts: Context["contexts"],
 ): Pick<Context, "tool" | "skill" | "context" | "beforeModel"> {
   function register<T extends Skill>(definition: T, existing: Skill[]) {
     const id = owner + "/" + definition.id
@@ -84,7 +85,7 @@ export function extensions(
       events.use(
         "model.prepare",
         async (draft, next, meta) => {
-          await applyTransform(draft, transform, meta)
+          await applyTransform(draft, transform, meta, contexts)
           return next()
         },
         priority,
@@ -94,7 +95,7 @@ export function extensions(
       events.use(
         "context.prepare",
         async (draft, next, meta) => {
-          await applyTransform(draft, transform, meta)
+          await applyTransform(draft, transform, meta, contexts)
           return next()
         },
         priority,

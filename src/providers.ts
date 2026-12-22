@@ -217,9 +217,25 @@ function resolveModel(p: Profile, id: string): Model {
     maxTokens,
   })
 }
-function context(messages: Message[], model: Model, mapped: boolean): ProviderContext {
+function appendResults(messages: ProviderContext["messages"], results: CallResult[]) {
+  for (const { call, text, isError } of results)
+    messages.push({
+      role: "toolResult",
+      toolCallId: call.id,
+      toolName: call.name,
+      content: [{ type: "text", text }],
+      isError: !!isError,
+      timestamp: Date.now(),
+    })
+}
+function context(messages: Message[], model: Model, mapped: boolean) {
   const history: ProviderContext = { systemPrompt: [], messages: [] }
+  const positions = [0]
   for (const message of messages) {
+    for (const round of message.toolRounds ?? []) {
+      history.messages.push(assistant(model, round.text, round.results))
+      appendResults(history.messages, round.results)
+    }
     const { role, content } = message
     const timestamp = Date.now()
     if (role === "system") history.systemPrompt!.push(content)
@@ -230,8 +246,9 @@ function context(messages: Message[], model: Model, mapped: boolean): ProviderCo
         timestamp,
       })
     else history.messages.push(assistant(model, content))
+    if (role !== "system") positions.push(history.messages.length)
   }
-  return history
+  return { history, positions }
 }
 function assistant(
   model: Model,
@@ -366,32 +383,29 @@ export async function nativeStep(
         )
     }
   const wire = wireContent(model.api, req.messages)
-  const history = context(req.messages, model, !!wire)
-  const prefix = history.messages.length
-  function appendResults(results: CallResult[]) {
-    for (const { call, text, isError } of results) {
-      history.messages.push({
-        role: "toolResult",
-        toolCallId: call.id,
-        toolName: call.name,
-        content: [{ type: "text", text }],
-        isError: !!isError,
-        timestamp: Date.now(),
-      })
-    }
-  }
+  const { history, positions } = context(req.messages, model, !!wire)
+  const tail: ProviderContext["messages"] = []
   // Only the tool exchanges survive a new draft. Rebuild them portably on a model switch.
   const state = req.previous?.state as { tail?: ProviderContext["messages"] } | undefined
   if (req.previous && state?.tail) {
-    history.messages.push(...state.tail)
-    appendResults(req.previous.results)
+    tail.push(...state.tail)
+    appendResults(tail, req.previous.results)
   } else if (req.previous) {
     check(req.history?.length, "缺少可移植的工具调用历史")
     for (const round of req.history) {
-      history.messages.push(assistant(model, round.text, round.results))
-      appendResults(round.results)
+      tail.push(assistant(model, round.text, round.results))
+      appendResults(tail, round.results)
     }
   }
+  // A branch can append a follow-up after the last tool result. Keep each call/result batch together.
+  let cursor = 0
+  for (const round of req.history ?? []) {
+    const count = 1 + round.results.length
+    const offset = positions[round.after ?? -1] ?? positions.at(-1)!
+    history.messages.splice(offset + cursor, 0, ...tail.slice(cursor, cursor + count))
+    cursor += count
+  }
+  history.messages.push(...tail.slice(cursor))
   if (req.definitions.length) {
     history.tools = req.definitions.map((tool) => ({
       name: tool.name,
@@ -434,8 +448,8 @@ export async function nativeStep(
         .map((x) => x.text)
         .join("")
       const calls = event.message.content.filter((x) => x.type === "toolCall")
-      if (calls.length) history.messages.push(event.message)
-      return { text: text || result, calls, state: { tail: history.messages.slice(prefix) } }
+      if (calls.length) tail.push(event.message)
+      return { text: text || result, calls, state: { tail } }
     }
   }
   throw Error("模型连接提前结束")

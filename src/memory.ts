@@ -5,7 +5,10 @@ import { userMessage } from "./sdk"
 import { resolveMessage } from "./multimodal"
 import { scopedRequest } from "./middleware"
 
-function window(messages: Message[], { maxMessages = 80, maxChars = 128000 }: WindowOptions = {}) {
+export function window(
+  messages: Message[],
+  { maxMessages = 80, maxChars = 128000 }: WindowOptions = {},
+) {
   check(
     [maxMessages, maxChars].every((v) => Number.isSafeInteger(v) && v >= 0),
     "无效的上下文限制",
@@ -18,7 +21,9 @@ function window(messages: Message[], { maxMessages = 80, maxChars = 128000 }: Wi
   check(remaining >= 0 && result.length <= maxMessages, "系统提示超过上下文上限")
   let i = messages.length
   while (i > start && result.length + messages.length - i < maxMessages) {
-    remaining -= messages[i - 1]!.content.length
+    const message = messages[i - 1]!
+    remaining -=
+      message.content.length + (message.toolRounds ? JSON.stringify(message.toolRounds).length : 0)
     if (remaining < 0) break
     i--
   }
