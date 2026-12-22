@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises"
 import type { Runtime } from "./runtime"
 import type { Message, ChatManager, ChatOptions, Thread, Turn, Context } from "./sdk"
 import { check } from "./packages"
@@ -52,7 +53,7 @@ export class Chat {
   }
   async close() {
     this.controller.abort()
-    while (this.active.size) await Bun.sleep(10)
+    while (this.active.size) await sleep(10)
   }
   scope(origin: string, owner: AbortSignal): ChatManager {
     const events = this.app.bus.scope(origin, owner)

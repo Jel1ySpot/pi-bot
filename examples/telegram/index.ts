@@ -79,7 +79,7 @@ export default {
         } catch {
           if (ctx.signal.aborted) return
           console.warn("Telegram poll failed, retrying")
-          await Bun.sleep(3000)
+          await new Promise((resolve) => setTimeout(resolve, 3000))
         }
       }
     }

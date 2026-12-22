@@ -1,3 +1,4 @@
+import { compareVersions } from "./platform"
 import bundled from "../marketplace/index.json"
 import { marketFilter, sameSource } from "./market-query"
 import { check, identifier, sourceURL, type Packages } from "./packages"
@@ -49,7 +50,7 @@ function compare(entry: Release, current?: Installed): MarketEntry {
   if (!entry.latest) return { ...row, status: "unavailable" }
   if (!current) return { ...row, status: "available" }
   if (entry.latest.digest === current.digest) return { ...row, status: "installed" }
-  const order = Bun.semver.order(current.manifest.version, entry.latest.version)
+  const order = compareVersions(current.manifest.version, entry.latest.version)
   return { ...row, status: order > 0 ? "newer" : "update" }
 }
 

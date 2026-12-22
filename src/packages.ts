@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
 import { validateSettings } from "./settings"
-import { mkdir, rm, rename } from "node:fs/promises"
-import { join } from "node:path"
+import { mkdir, rm, rename, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
 import type { Manifest } from "./sdk"
 
 export const identifier = /^[a-z][a-z0-9_-]{0,63}$/
@@ -8,7 +10,7 @@ export function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error(message)
 }
 export function sha(bytes: Uint8Array) {
-  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
+  return createHash("sha256").update(bytes).digest("hex")
 }
 export function sourceURL(source: string) {
   const url = new URL(source)
@@ -62,15 +64,14 @@ export type Download = (url: URL, limit: number, signal?: AbortSignal) => Promis
 async function download(url: URL, limit: number, signal = AbortSignal.timeout(20000)) {
   const res = await fetch(url, { redirect: "error", signal })
   check(res.ok && res.body, "下载失败 HTTP " + res.status)
-  const bytes = new Bun.ArrayBufferSink()
-  bytes.start()
+  const bytes: Uint8Array[] = []
   let total = 0
   for await (const part of res.body) {
     total += part.length
     check(total <= limit, "插件超出大小限制")
-    bytes.write(part)
+    bytes.push(part)
   }
-  return new Uint8Array(bytes.end())
+  return Buffer.concat(bytes)
 }
 export class Packages {
   constructor(
@@ -110,9 +111,10 @@ export class Packages {
         const bytes = await read(file, left)
         left -= bytes.length
         check(left >= 0 && sha(bytes) === expected, file + " 校验失败")
-        await Bun.write(join(tmp, file), bytes, { createPath: true })
+        await mkdir(dirname(join(tmp, file)), { recursive: true })
+        await writeFile(join(tmp, file), bytes)
       }
-      if (await Bun.file(join(dir, "plugin.js")).exists()) return
+      if (existsSync(join(dir, "plugin.js"))) return
       await rename(tmp, dir)
     } finally {
       await rm(tmp, { recursive: true, force: true })

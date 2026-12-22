@@ -1,4 +1,6 @@
-import { mkdir, readdir, realpath, lstat } from "node:fs/promises"
+import { parseYaml } from "./platform"
+import { existsSync } from "node:fs"
+import { readFile, mkdir, readdir, realpath, lstat } from "node:fs/promises"
 import { resolve, join, dirname } from "node:path"
 import { check } from "./packages"
 import type { Builtin } from "./runtime"
@@ -46,10 +48,10 @@ async function load(dir: string, name: string) {
     stat.isFile() && stat.size <= 256000 && dirname(await realpath(dirname(file))) === dir,
     "技能文件无效：" + name,
   )
-  const source = (await Bun.file(file).text()).replaceAll("\r\n", "\n")
+  const source = (await readFile(file, "utf8")).replaceAll("\r\n", "\n")
   const match = source.match(/^---[ \t]*\n([\s\S]*?)\n---[ \t]*\n([\s\S]+)$/)
   check(match && match[1]!.length <= 8192 && match[2]!.trim(), "缺少技能元数据或正文：" + name)
-  const meta = Bun.YAML.parse(match[1]!)
+  const meta = parseYaml(match[1]!)
   check(object(meta) && meta.name === name, "技能名称与目录不匹配：" + name)
   validate(name, meta.description)
   return { description: meta.description, body: match[2]!.trim() }
@@ -79,7 +81,7 @@ export const skills: Builtin = {
         for (const entry of await readdir(dir, { withFileTypes: true })) {
           if (!entry.isDirectory() || entry.name.startsWith(".")) continue
           const name = entry.name
-          if (!(await Bun.file(join(dir, name, "SKILL.md")).exists())) continue
+          if (!existsSync(join(dir, name, "SKILL.md"))) continue
           const { description } = await load(dir, name)
           ctx.skill({ id: name, description }, async () => (await load(dir, name)).body)
         }

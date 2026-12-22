@@ -1,8 +1,11 @@
+import { listen, file as staticFile, webRoot } from "./platform"
+import { existsSync } from "node:fs"
 import { handleApi } from "./http"
 import { access, unauthorized } from "./auth"
 import { mcpServer } from "./mcp-server"
 import { initializer } from "./scaffold"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { Runtime } from "./runtime"
 import { builtins } from "./builtins"
 import type { Packages } from "./packages"
@@ -36,9 +39,9 @@ export async function serve(path: string, port = 3210, packages?: Packages, key?
     ],
     packages,
   )
-  const web = resolve(import.meta.dir, "../dist")
+  const web = fileURLToPath(webRoot)
   await runtime.start()
-  const server = Bun.serve({
+  const server = await listen({
     hostname: "127.0.0.1",
     port,
     // A 16 MiB development build expands to about 22 MiB in a Base64 MCP call.
@@ -103,8 +106,8 @@ export async function serve(path: string, port = 3210, packages?: Packages, key?
           }
           const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1)
           if (/^[\w.-]+\.(html|js|css|svg|woff2)$/.test(name)) {
-            const file = Bun.file(join(web, name))
-            if (await file.exists()) return new Response(file, { headers })
+            const path = join(web, name)
+            if (existsSync(path)) return new Response(staticFile(path), { headers })
           }
         }
         return new Response("Not found", { status: 404 })

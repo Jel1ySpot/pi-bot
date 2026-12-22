@@ -1,6 +1,7 @@
+import { existsSync } from "node:fs"
 import { parseArgs } from "node:util"
 const { values } = parseArgs({
-  args: Bun.argv.slice(2),
+  args: process.argv.slice(2),
   options: {
     data_path: { type: "string" },
     "data-path": { type: "string" },
@@ -16,7 +17,7 @@ async function launch() {
     const { builtins } = await import("./builtins")
     const runtime = new Runtime(path, builtins)
     await runtime.start()
-    // Signal handlers alone do not keep the Bun event loop alive between jobs.
+    // Signal handlers alone do not keep the event loop alive between jobs.
     const hold = setInterval(() => {}, 86_400_000)
     console.log("Pi Bot · headless · " + runtime.root)
     return {
@@ -28,8 +29,8 @@ async function launch() {
   }
   const port = Number(values.port ?? process.env.PORT ?? 3210)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("无效端口")
-  if (!(await Bun.file(import.meta.dir + "/../dist/index.html").exists()))
-    throw Error("请先运行 bun run build")
+  const { webRoot } = await import("./platform")
+  if (!existsSync(new URL("index.html", webRoot))) throw Error("请先构建 WebUI")
   const { serve } = await import("./server")
   const app = await serve(path, port)
   console.log("Pi Bot · http://127.0.0.1:" + app.server.port + " · " + app.runtime.root)

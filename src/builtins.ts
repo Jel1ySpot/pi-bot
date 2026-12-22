@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises"
 import { agent } from "./agent"
 import { chatPayload } from "./model-content"
 import { isMedia } from "./segments"
@@ -58,7 +59,7 @@ const echo: Handler<"model.generate"> = async ({ messages, delta }, { signal }) 
     "\n\n---\n这是离线测试模型。打开「模型」配置服务，即可开始 AI 对话。"
   for (const part of result.match(/.{1,4}/gsu) ?? []) {
     signal.throwIfAborted()
-    await Bun.sleep(30)
+    await sleep(30)
     delta?.(part)
   }
   return result

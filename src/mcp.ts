@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises"
 import { Client, StdioClientTransport, StreamableHTTPClientTransport } from "./mcp-deps"
 import type { Builtin } from "./runtime"
 import { check, identifier } from "./packages"
@@ -121,7 +122,7 @@ export const mcp: Builtin = {
           )
           ctx.dispose(async () => {
             if (connection instanceof StreamableHTTPClientTransport && connection.sessionId)
-              await Promise.race([connection.terminateSession().catch(() => {}), Bun.sleep(1000)])
+              await Promise.race([connection.terminateSession().catch(() => {}), sleep(1000)])
             await client.close()
           })
           const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(18000)])

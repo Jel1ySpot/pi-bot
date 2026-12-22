@@ -1,3 +1,5 @@
+import { file as assetFile } from "./platform"
+import { setTimeout as sleep } from "node:timers/promises"
 import { localClient } from "./client"
 import { Catalog } from "./marketplace"
 import { message as rich, mediaSource } from "./segments"
@@ -19,7 +21,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { Database } from "bun:sqlite"
 import { join, resolve } from "node:path"
 import { mkdirSync } from "node:fs"
-import { rm } from "node:fs/promises"
+import { readFile, rm } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
 
 type Definition = {
@@ -182,7 +184,7 @@ export class Runtime {
   async close() {
     this.closing = true
     this.shutdown.abort()
-    while (this.busy.size) await Bun.sleep(10)
+    while (this.busy.size) await sleep(10)
     await this.appEvent("app.stopping")
     await this.chat.close()
     for (const id of [...this.live.keys()].reverse()) await this.stop(id, "shutdown")
@@ -455,7 +457,7 @@ export class Runtime {
       let plugin = this.builtins.get(id)
       if (!plugin) {
         const file = join(this.packages.path(id, digest!), "plugin.js")
-        check(sha(await Bun.file(file).bytes()) === def.manifest.files["plugin.js"], "插件包已损坏")
+        check(sha(await readFile(file)) === def.manifest.files["plugin.js"], "插件包已损坏")
         plugin = (await import(pathToFileURL(file).href + "?v=" + scope.revision)).default
       }
       check(plugin && typeof plugin.setup === "function", "缺少 setup")
@@ -827,7 +829,7 @@ export class Runtime {
       d.digest && this.live.get(id)?.revision === revision && Object.hasOwn(d.manifest.files, path),
       "资源不存在",
     )
-    return Bun.file(join(this.packages.path(id, d.digest), path))
+    return assetFile(join(this.packages.path(id, d.digest), path))
   }
   async action(id: string, name: string, body: unknown, signal: AbortSignal) {
     const s = this.live.get(id),
