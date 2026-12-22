@@ -2,7 +2,7 @@
 
 基于 Bun 和 TypeScript 的单用户本地机器人工作台。聊天、模型提供方、平台接入和业务逻辑通过事件通信。
 
-[在线文档](https://jel1yspot.github.io/pi-bot/docs/) · [插件 API](https://jel1yspot.github.io/pi-bot/docs/context/) · [LLM 文档](https://jel1yspot.github.io/pi-bot/llms-full.txt) · [下载发布包](https://github.com/Jel1ySpot/pi-bot/releases/latest)
+[文档主页](https://jel1yspot.github.io/pi-bot/) · [开发指南](https://jel1yspot.github.io/pi-bot/docs/) · [插件 API](https://jel1yspot.github.io/pi-bot/docs/context/) · [LLM 文档](https://jel1yspot.github.io/pi-bot/llms-full.txt) · [下载发布包](https://github.com/Jel1ySpot/pi-bot/releases/latest)
 
 ## 从发布包运行
 

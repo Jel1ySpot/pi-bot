@@ -1,4 +1,59 @@
 ---
-import {siteLink} from "../links"
-return Astro.redirect(siteLink("/docs/"))
+import { ClientRouter } from "astro:transitions"
+import { Code } from "astro:components"
+import { version } from "../../../package.json"
+import { Home } from "../Home"
+import { searchIndex } from "../source"
+import { siteLink } from "../links"
+import "../site.css"
+import "../home.css"
+
+const description = "用 Bun 和 TypeScript 构建机器人和 Agent。通过插件接入消息平台、调用模型和扩展工具。"
+const plugin = (body: string) => `import type { Plugin } from "../pi-bot/sdk"
+
+export default {
+  setup(ctx) {
+${body}
+  },
+} satisfies Plugin`
+
+const reply = plugin(`    ctx.on("bot.message", async (msg) => {
+      if (msg.text !== "/ping") return
+
+      await msg.reply("pong", {
+        quote: true,
+      })
+    })`)
+
+const model = plugin(`    ctx.on("bot.message", async (msg, { signal }) => {
+      if (!msg.text.startsWith("/ask ")) return
+      const chat = ctx.memory.forMessage(msg)
+      const opts = { model: "local/echo", signal }
+      const ask = msg.text.slice(5)
+      await msg.reply(await chat.generate(ask, opts))
+    })`)
+
+const timer = plugin(`    ctx.on("bot.message", (msg) => {
+      if (msg.text !== "/timer") return
+      ctx.scheduler.after(60_000, async () => {
+        await msg.reply("一分钟到了")
+      })
+    })`)
 ---
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Pi Bot · 事件驱动的 AI 机器人框架</title>
+    <meta name="description" content={description} />
+    <link rel="alternate" type="text/markdown" href={siteLink("/docs.md")} />
+    <ClientRouter />
+  </head>
+  <body class="flex flex-col min-h-screen">
+    <Home client:load pathname={Astro.url.pathname} params={Astro.params} index={searchIndex} version={version} description={description}>
+      <Code slot="reply" code={reply} lang="ts" theme="tokyo-night" />
+      <Code slot="model" code={model} lang="ts" theme="tokyo-night" />
+      <Code slot="timer" code={timer} lang="ts" theme="tokyo-night" />
+    </Home>
+  </body>
+</html>
