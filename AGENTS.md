@@ -24,6 +24,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `settings` 挂载点由两个配置入口共用，`position: "before"` 放在通用表单字段之前。仅同步尚未编辑的外部变更。账号授权等流程由插件在服务端保存密钥，WebUI 不依赖特定平台。
 
 - `src/bus.ts` 为每个插件创建独立作用域。只有 setup 成功的监听器参与分发。`emit/on` 并行广播，所有监听器结束后汇总异常。`request/handle` 选择按注册顺序第一个接受数据的处理器。两者都先走 `use` 中间件，优先级高的在外层，`next(replacement?)` 最多调用一次。
+- `ctx.setMiddlewarePolicy` 设置插件发出事件时的默认规则。`src/middleware.ts` 校验按插件 ID 和事件名选择的 `middleware`，`src/bus.ts` 在分发前提取并快照规则，用每条 Bus 独立的 AsyncLocalStorage 在活动的嵌套调用间取交集，分发完成后清理。只过滤可选 `use`（含 `beforeModel` 和 `context`），保留 `on`、`handle`、上下文校验与 Agent 工具循环。仅宿主协议步骤使用 `protocolStage`，不得根据插件 ID 或优先级绕过筛选。Chat 和记忆须将同一规则用于媒体解析和生成。默认策略随插件作用域清理，不写入历史、模型参数或插件配置。
 - 传播 `meta.signal` 给嵌套请求和外部 I/O。事件默认超时 180 秒。取消不会强制终止忽略信号的第三方代码。
 - `ctx.bot(id, send)` 返回接收函数。适配器归一化外部消息后广播 `bot.message`。业务插件可请求 `model.generate` 后调用 `msg.reply(text, { quote: true })`。回复通过 `bot.send` 按 bot ID 路由，保留频道和话题。参见 `examples/telegram` 和 `examples/responder`。
 - `src/chat.ts` 统一持久化会话、限制单会话并发、处理停止与重试。发送经 `chat.send` → 内置 Chat 插件 → `model.generate`。中间件可修改请求和结果。流式回调只传增量，最终返回完整文本。仅完成的消息进入后续上下文。

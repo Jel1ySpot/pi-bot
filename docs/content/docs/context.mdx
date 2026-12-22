@@ -41,10 +41,44 @@ ctx.route("GET", "/example/models", async (request, client, signal) => {
 
 ## 分发接口
 
-- `on(event, listener)` 订阅广播。`emit(event, data, signal?)` 返回 `Promise<void>`。
-- `handle(event, fn, accepts?)` 注册响应器和可选同步谓词。`request(event, data, signal?)` 返回 `Promise<Output>`。
+- `on(event, listener)` 订阅广播。`emit(event, data, options?)` 返回 `Promise<void>`。
+- `handle(event, fn, accepts?)` 注册响应器和可选同步谓词。`request(event, data, options?)` 返回 `Promise<Output>`。
 - `use(event, fn, priority = 0)` 注册中间件。签名为 `(data, next, meta) => result`，`next(replacement?)` 返回 Promise。
 - 监听器和处理器接收 `(data, meta)`，可返回 Promise。`meta` 包含本次分发的 `id`、发起插件 `origin` 和合并后的 `signal`。默认超时 180 秒。嵌套调用请显式转发信号。
+
+## 选择接受哪些中间件
+
+默认接受所有插件中间件。`ctx.setMiddlewarePolicy(policy)` 设置当前插件发出事件时的默认规则，停用或重载后失效。单次调用可以覆盖默认值。`request` 和 `emit` 的第三个参数可直接传旧版 `AbortSignal`，也可以传 `{ signal, middleware }`。
+
+```ts
+// 在 setup 中设置。这个插件自己的中间件也会被跳过。
+ctx.setMiddlewarePolicy(false)
+
+// 单次允许指定的插件处理事件。ID 是注册中间件的插件 ID。
+await ctx.emit("notes.saved", { id: "note-1" }, {
+  middleware: { allow: ["audit"] },
+  signal: ctx.signal,
+})
+```
+
+```ts
+type MiddlewareFilter = { allow?: readonly string[]; deny?: readonly string[] }
+type MiddlewarePolicy = boolean | (MiddlewareFilter & {
+  events?: Readonly<Record<string, boolean | MiddlewareFilter>>
+})
+```
+
+| 写法 | 生效范围 |
+| --- | --- |
+| `false` | 跳过所有可选中间件 |
+| `true` | 接受全部中间件，仍受外层调用限制 |
+| `{ allow: ["policy"] }` | 仅允许 `policy` 注册的中间件，空数组表示全部跳过 |
+| `{ deny: ["persona"] }` | 排除 `persona`。同一条规则中同时命中允许和排除时，排除优先 |
+| `{ events: { "context.prepare": false } }` | 仅关闭该事件的中间件，其他事件沿用同一策略的顶层规则 |
+
+事件名精确匹配。命中 `events` 时使用该事件的完整规则，替换同一策略的顶层筛选。每份名单最多 256 个 ID，每个策略最多 128 个事件。不同层的策略取交集，嵌套请求不能放宽上层的限制。独立并发调用互不影响。上层分发完成后才启动的延迟任务应自行指定策略。
+
+筛选只作用于 `use`、`beforeModel` 和 `context`，保留 `on` 广播订阅、`handle` 响应器、消息校验和工具循环。它能防止意外改写上下文，不能隔离同进程中的不可信代码。示例见[按请求隔离上下文](/docs/capabilities)。
 
 ## 内置事件
 
@@ -111,6 +145,7 @@ type Message = {
 }
 type ModelRequest = {
   model: string
+  middleware?: MiddlewarePolicy
   conversation?: string
   skills?: string[]
   tools?: string[]

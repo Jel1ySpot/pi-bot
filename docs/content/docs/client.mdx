@@ -79,6 +79,16 @@ if (Array.isArray(rows) && rows.length) {
 
 `options` 支持 `conversation`、`model`、`signal`、`started()` 和 `delta(text)`。可用 `started` 判断请求已被接收。参数错误、会话忙等情况会拒绝 Promise。生成结束后检查 `turn.status`，其值为 `complete`、`error` 或 `stopped`。客户端断开时请重新读取历史确认状态。
 
+`chat.send` 和 `chat.retry` 的 `options.middleware` 支持[中间件筛选策略](/docs/context)。该选项也可通过 MCP 的同名工具传入。策略只对当次调用生效，重试时需要重新指定。下面的调用保留 Chat 历史和应用系统提示词，关闭插件中间件及默认能力。
+
+```ts
+await client.chat.send("请概括上文。", {
+  middleware: false,
+  skills: [],
+  tools: [],
+})
+```
+
 ## 作用域
 
 服务端 Client 绑定创建它的插件，停用后不能继续用旧实例发起调用。生命周期管理、监听事件、注册模型和定时任务等能力属于 [Context](/docs/context)。浏览器的草稿和页面状态由界面持有，组件通过[扩展插槽](/docs/webui)参与渲染。

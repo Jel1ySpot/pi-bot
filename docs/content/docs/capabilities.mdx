@@ -81,6 +81,43 @@ ctx.tool({
 
 若插件 ID 是 `demo`，调用 `ctx.request("tool.call", {id: "demo/double", arguments: {n: 4}}, signal)` 即可直接得到结果。工具参数经过 JSON Schema 校验。结果格式为 `{ text, isError?, details? }`。内置 Agent 向模型传递文本和错误标志。
 
+## 按请求隔离上下文
+
+翻译、分类或摘要任务通常只需要调用方给出的指令。直接发起 `model.generate` 并指定 `middleware: false`，可以避免其他插件追加角色设定、工具或历史消息。
+
+```ts
+const translation = await ctx.request("model.generate", {
+  model: "office/fast",
+  middleware: false,
+  messages: [
+    { role: "system", content: "翻译成英文，只输出译文。" },
+    { role: "user", content: "明天开会。" },
+  ],
+})
+```
+
+如果希望只在读取 Skill 之前接受 `routing` 的钩子，并在注入正文后允许 `glossary` 处理消息，可以分别指定事件。
+
+```ts
+await ctx.request("agent.run", {
+  model: "office/fast",
+  input: "查询这个术语。",
+  tools: ["search/docs"],
+  skills: [],
+  middleware: {
+    allow: [],
+    events: {
+      "model.prepare": { allow: ["routing"] },
+      "context.prepare": { allow: ["glossary"] },
+    },
+  },
+})
+```
+
+`model.prepare` 对应 `ctx.beforeModel`，`context.prepare` 对应 `ctx.context`。规则贯穿每次模型调用、嵌套的 `skill.read`、`model.step` 和 `tool.call`。`chat.send`、`agent.run`、`model.generate`、`model.step` 允许把 `middleware` 放在请求数据里，也可以使用通用的第三个参数，请只选一个位置。宿主会在分发前取出策略，提供方不会把它作为模型参数发送。
+
+关闭中间件仍会保留 Chat 历史、应用系统提示词、插件记忆和已选择的能力。要同时关闭 Chat 或 Agent 的默认能力，显式传入 `skills: []` 和 `tools: []`。记忆的 `generate` 和 `summarize` 也接受 `middleware`。参见[插件默认策略与嵌套规则](/docs/context)。
+
 ## 每轮选择模型、工具和 Skill
 
 用 `ctx.beforeModel` 在模板和 Skill 正文注入前修改模型请求。一次生成可能要多次调用模型。例如，第一轮查询资料，第二轮读取查询结果并回答。`draft.round` 从 1 开始，`draft.results` 提供上一轮的工具结果。
