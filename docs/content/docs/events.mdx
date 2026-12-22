@@ -37,6 +37,37 @@ saved.on((note, meta) => {
 
 需要返回值时，用 `ctx.events.register<{ id: string }, number>("notes.count")`，响应方调用 `.handle(({ id }) => ...)`，请求方调用 `await channel.request({ id })`。不要在多个插件间传递绑定了本插件身份的接口对象。
 
+## 启动时收集声明
+
+服务插件可以在启动时收集其他插件声明的功能。通道的 `subscribers()` 返回当前就绪且通过 `on` 订阅这个事件的插件 ID，同一个插件只出现一次。`emitTo(id, data, options?)` 通知该插件的全部匹配监听器，没有接收者时正常结束。定向发送依然经过中间件，不提供数据保密或权限隔离。
+
+下面的服务在自己就绪时联系已启动的订阅方，后续只联系新启动的订阅方。插件停用、重载或卸载时清理旧声明。正在收集的旧实例即使晚返回也不会覆盖新实例。
+
+```ts
+const collect = ctx.events.register<(name: string) => void>("demo.collect")
+const catalog = new Map<string, Set<string>>()
+ctx.on("plugin.started", async ({ id }, meta) => {
+  if (meta.origin !== "$runtime") return
+  const owners = collect.subscribers()
+  await Promise.all(owners.map(async owner => {
+    if ((id !== ctx.id && id !== owner) || catalog.has(owner)) return
+    const names = new Set<string>()
+    catalog.set(owner, names)
+    try {
+      await collect.emitTo(owner, name => { names.add(name) }, meta.signal)
+    } catch (error) {
+      if (catalog.get(owner) === names) catalog.delete(owner)
+      throw error
+    }
+  }))
+})
+ctx.on("plugin.stopping", ({ id }, meta) => {
+  if (meta.origin === "$runtime") catalog.delete(id)
+})
+```
+
+订阅方在 `setup` 中调用 `ctx.events.register<(name: string) => void>("demo.collect").on(register => register("搜索"))`。生命周期通知有独立超时，注册阶段只提交声明，把外部请求放在实际调用中。
+
 ## 广播
 
 `on` 订阅 `emit`。所有订阅者并行执行；即使一个失败，也会等待其他订阅者结束，然后抛出 `AggregateError`。不要在订阅者间共享可变状态来表达处理顺序。

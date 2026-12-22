@@ -269,6 +269,10 @@ export interface PluginEventChannel<T, R = void> {
   readonly name: string
   on(fn: (value: T, meta: Meta) => Maybe<void>): void
   emit(value: T, options?: AbortSignal | DispatchOptions): Promise<void>
+  /** Ready owners with at least one on() listener for this event. */
+  subscribers(): string[]
+  /** Only restrict the final on() listeners. Middleware still wraps the dispatch. */
+  emitTo(plugin: string, value: T, options?: AbortSignal | DispatchOptions): Promise<void>
   handle(fn: (value: T, meta: Meta) => Maybe<R>, accepts?: (value: T) => boolean): void
   request(value: T, options?: AbortSignal | DispatchOptions): Promise<R>
   use(

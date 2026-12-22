@@ -73,6 +73,17 @@ export class Bus {
           use: (fn, priority = 0) => add({ kind: "use", event: name, fn, priority }),
           emit: (value, options) =>
             this.dispatch(true, owner, name, value, signal, options) as Promise<void>,
+          subscribers: () => {
+            signal.throwIfAborted()
+            const owners = new Set<string>()
+            for (const l of this.listeners)
+              if (l.event === name && l.kind === "on" && l.ready()) owners.add(l.owner)
+            return [...owners]
+          },
+          emitTo: async (target, value, options) => {
+            if (typeof target !== "string" || !target.trim()) throw Error("缺少事件接收方")
+            await this.dispatch(true, owner, name, value, signal, options, target)
+          },
           request: (value, options) =>
             this.dispatch(false, owner, name, value, signal, options) as Promise<R>,
         }
@@ -125,6 +136,7 @@ export class Bus {
     data: unknown,
     owner: AbortSignal,
     options?: AbortSignal | DispatchOptions,
+    target?: string,
   ) {
     const { signal: caller, middleware: policyOption } = dispatchOptions(options)
     let selected = policyOption
@@ -180,7 +192,9 @@ export class Bus {
         return invoke(match, current, value)
       }
       const results = await Promise.allSettled(
-        entries.filter((l) => l.kind === "on").map((l) => invoke(l, current, value)),
+        entries
+          .filter((l) => l.kind === "on" && (target === undefined || l.owner === target))
+          .map((l) => invoke(l, current, value)),
       )
       const failures = results.filter((r) => r.status === "rejected")
       if (failures.length)

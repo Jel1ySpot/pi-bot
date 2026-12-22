@@ -2,6 +2,44 @@ import { test } from "node:test"
 import { expect } from "expect"
 import { Bus } from "../src/bus"
 
+test("targeted broadcasts select ready subscribers and preserve middleware and cancellation", async () => {
+  const bus = new Bus()
+  const stop = new AbortController()
+  const sender = bus.scope("source", new AbortController().signal)
+  const channel = sender.events.register<string>("demo.collect")
+  const one = bus.scope("one", stop.signal)
+  const two = bus.scope("two", new AbortController().signal)
+  let ready = false
+  const three = bus.scope("three", new AbortController().signal, () => ready)
+  const log: string[] = []
+  one.on(channel.name, (value, meta) => {
+    log.push(meta.origin + "/" + value)
+  })
+  one.events.register<string>(channel.name).on(() => {
+    log.push("also one")
+  })
+  two.on(channel.name, () => {
+    log.push("two")
+  })
+  three.on(channel.name, () => {
+    log.push("three")
+  })
+  sender.handle(channel.name, () => "ignored")
+  two.use(channel.name, (value, next) => next("wrapped " + value))
+  expect(channel.subscribers()).toEqual(["one", "two"])
+  await channel.emitTo("one", "x")
+  await channel.emitTo("three", "early")
+  await expect(channel.emitTo("", "invalid")).rejects.toThrow()
+  await expect(channel.emitTo("one", "cancel", AbortSignal.abort())).rejects.toThrow()
+  expect(log).toEqual(["source/wrapped x", "also one"])
+  ready = true
+  stop.abort()
+  expect(channel.subscribers()).toEqual(["two", "three"])
+  await channel.emitTo("one", "late")
+  await channel.emit("all")
+  expect(log.slice(2)).toEqual(["two", "three"])
+})
+
 test("registered channels share dispatch by name and keep each owner's scope", async () => {
   const bus = new Bus()
   const stop = new AbortController()
@@ -39,7 +77,10 @@ test("registered requests support middleware policy, cancellation and removal", 
   const caller = bus.scope("caller", new AbortController().signal)
   const channel = plugin.events.register<number, string>("numbers.format")
   channel.use((n, next) => next(n + 1))
-  channel.handle((n) => String(n), (n) => n > 0)
+  channel.handle(
+    (n) => String(n),
+    (n) => n > 0,
+  )
   const formatted: string = await channel.request(1)
   expect(formatted).toBe("2")
   expect(await caller.request("numbers.format", 1, { middleware: false })).toBe("1")

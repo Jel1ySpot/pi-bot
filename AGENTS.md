@@ -29,6 +29,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 
 - `src/bus.ts` 为每个插件创建独立作用域。只有 setup 成功的监听器参与分发。`emit/on` 并行广播，所有监听器结束后汇总异常。`request/handle` 选择按注册顺序第一个接受数据的处理器。两者都先走 `use` 中间件，优先级高的在外层，`next(replacement?)` 最多调用一次。
 - `ctx.events.register<T, R>(name)` 在当前作用域注册事件，返回绑定本插件身份和信号的接口，与按名称分发共用 Bus。`ctx.events.list()` 只列出本实例就绪插件显式注册的名称。多个插件可注册同名事件，最后一个作用域停止后移除。类型由开发者在各自代码中声明，宿主不加载插件类型文件。参见 `tests/bus.test.ts`。
+- 事件通道的 `subscribers()` 只返回已就绪的 `on` 监听器所属插件 ID。`emitTo(id, ...)` 仅筛选最终接收者，保留原有中间件和取消机制。需要在插件启动时收集声明的服务可在自身 `plugin.started` 时遍历订阅方，其他插件启动时只联系新实例，停止时释放对应声明。
 - `ctx.setMiddlewarePolicy` 设置插件发出事件时的默认规则。`src/middleware.ts` 校验按插件 ID 和事件名选择的 `middleware`，`src/bus.ts` 在分发前提取并快照规则，用每条 Bus 独立的 AsyncLocalStorage 在活动的嵌套调用间取交集，分发完成后清理。只过滤可选 `use`（含 `beforeModel` 和 `context`），保留 `on`、`handle`、上下文校验与 Agent 工具循环。仅宿主协议步骤使用 `protocolStage`，不得根据插件 ID 或优先级绕过筛选。Chat 和记忆须将同一规则用于媒体解析和生成。默认策略随插件作用域清理，不写入历史、模型参数或插件配置。
 - 传播 `meta.signal` 给嵌套请求和外部 I/O。事件默认超时 180 秒。取消不会强制终止忽略信号的第三方代码。
 - `ctx.bot(id, send)` 返回接收函数。适配器归一化外部消息后广播 `bot.message`。业务插件可请求 `model.generate` 后调用 `msg.reply(text, { quote: true })`。回复通过 `bot.send` 按 bot ID 路由，保留频道和话题。参见 `examples/telegram` 和 `examples/responder`。
