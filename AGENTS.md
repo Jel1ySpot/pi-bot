@@ -4,6 +4,7 @@ Pi Bot 是运行在 NanoJS 上的 TypeScript 单用户插件宿主。开发、�
 
 - `scripts/nano.ts` 使用 Node.js、esbuild 和 tar 预打包 WebUI、初始化器和宿主，再由 `njx build` 生成包含 NanoJS 0.1.2 的 `dist-nano/pi-bot`。执行 `npm run test:nano` 验证独立部署、取消、插件重载、MCP 与模型调用。升级运行时须复测多层 AbortSignal 的取消传播。
 - `src/platform.ts`、`src/sqlite.ts` 使用 NanoJS 的 Node 兼容接口。模型引擎 `src/provider-engine.ts` 在宿主进程内直接加载 `@earendil-works/pi-ai` 各协议模块，`src/ollama.ts` 直接处理 Ollama 流。禁止将模型请求转交给外部运行时。附加兼容地址在 `src/model-presets.json` 中维护，变更时保留许可和鉴权边界。Node.js 只用于开发、打包、测试与文档。
+- 独立 WebUI 宿主通过内置 `webui` 的 `update-status`、`check-update`、`install-update` 操作管理主程序更新。`src/update.ts` 通过 `ctx.fetch` 查询主仓库 GitHub Release，绑定确认过的版本和 SHA-256，只读取同平台 ZIP 中的主程序。后台下载随插件作用域取消。`src/executable.ts` 试运行 `--version`，保留同目录 `.previous` 后原子替换。`src/main.ts` 关闭服务和 Runtime，再用原参数和环境 execve，捕获到启动失败时尝试恢复上一版。不得接受客户端提供的下载地址、文件路径或命令。用 `scripts/test-update.ts` 在临时目录验证跨版本升级。
 
 ## 依赖方向
 

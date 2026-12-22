@@ -700,15 +700,12 @@ function Workbench() {
   const [error, report] = useState("")
   const [pending, busy] = useState(false)
   useEffect(() => {
-    const login = () => setSignedIn(false)
-    window.addEventListener("pi:login", login)
     session("session")
       .then(setSignedIn)
       .catch(() => {
-        login()
+        setSignedIn(false)
         report("无法连接到 Pi Bot，请检查服务后重试")
       })
-    return () => window.removeEventListener("pi:login", login)
   }, [])
   if (signedIn === undefined) return null
   if (signedIn) return <App />

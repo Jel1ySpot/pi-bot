@@ -2,6 +2,7 @@ import { useState, useEffect } from "react"
 import type { SettingsSnapshot, Values } from "../src/sdk"
 import { client, extensionList, type State } from "./api"
 import { Fields } from "./fields"
+import { Update } from "./update"
 import { SettingsForm } from "./extensions"
 import { SlidersHorizontal, Plug, RotateCcw, Check } from "lucide-react"
 
@@ -130,6 +131,10 @@ export function Preferences({ state, refresh }: { state: State; refresh: () => P
             </>
           )}
           {error && <p role="alert">{error}</p>}
+          {snapshot?.id === "$app" &&
+            state.plugins.some((p) => p.manifest.id === "webui" && p.running) && (
+              <Update dirty={busy || data !== snapshot.values} />
+            )}
         </form>
       </div>
     </section>

@@ -1,8 +1,7 @@
 import type { PluginInfo, Snapshot } from "../src/sdk"
 import { httpClient } from "../src/remote"
-export const client = httpClient("/api/", undefined, () =>
-  window.dispatchEvent(new Event("pi:login")),
-)
+// A host restart invalidates sessions and can also replace the bundled WebUI.
+export const client = httpClient("/api/", undefined, () => location.reload())
 export async function session(action: "login" | "logout" | "session", key?: string) {
   const res = await fetch("/auth/" + action, {
     method: "POST",

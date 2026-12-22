@@ -1294,6 +1294,22 @@ dialog form > .primary {
 .preferences form strong {
   font-size: 15px;
 }
+.host-update {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+  color: var(--muted);
+}
+.host-update strong {
+  color: var(--fg);
+}
+.host-update a {
+  color: var(--blue);
+}
+.host-update .line {
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .preferences textarea {
   height: 92px;
 }
