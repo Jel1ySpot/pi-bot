@@ -42,6 +42,7 @@ ctx.route("GET", "/example/models", async (request, client, signal) => {
 
 ## 分发接口
 
+- [`events.register<T, R>(name)` 和 `events.list()`](/docs/events) 注册和查询运行时事件。注册返回绑定当前插件的 `on`、`emit`、`handle`、`request` 和 `use`。
 - `on(event, listener)` 订阅广播。`emit(event, data, options?)` 返回 `Promise<void>`。
 - `handle(event, fn, accepts?)` 注册响应器和可选同步谓词。`request(event, data, options?)` 返回 `Promise<Output>`。
 - `use(event, fn, priority = 0)` 注册中间件。签名为 `(data, next, meta) => result`，`next(replacement?)` 返回 Promise。

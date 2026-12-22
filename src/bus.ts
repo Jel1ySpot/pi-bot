@@ -8,6 +8,8 @@ import type {
   Handler,
   MiddlewarePolicy,
   DispatchOptions,
+  EventRegistry,
+  PluginEventChannel,
 } from "./sdk"
 import { compilePolicy, dispatchOptions, type Permit } from "./middleware"
 
@@ -39,6 +41,7 @@ export function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
 }
 export class Bus {
   private listeners = new Set<Listener>()
+  private registrations = new Set<{ ready: () => boolean; names: () => Iterable<string> }>()
   private defaults = new Map<string, Permit>()
   private policies = new AsyncLocalStorage<{ rules?: readonly Permit[] }>()
   constructor(private timeout = 180_000) {}
@@ -50,7 +53,42 @@ export class Bus {
       this.listeners.add(entry)
       signal.addEventListener("abort", () => this.listeners.delete(entry), { once: true })
     }
+    const channels = new Map<string, PluginEventChannel<any, any>>()
+    const events: EventRegistry = {
+      register: <T, R = void>(name: string): PluginEventChannel<T, R> => {
+        signal.throwIfAborted()
+        if (typeof name !== "string" || !name.trim() || name !== name.trim())
+          throw Error("事件名不能为空或包含首尾空白")
+        const existing = channels.get(name)
+        if (existing) return existing
+        if (!channels.size) {
+          const entry = { ready, names: () => channels.keys() }
+          this.registrations.add(entry)
+          signal.addEventListener("abort", () => this.registrations.delete(entry), { once: true })
+        }
+        const channel: PluginEventChannel<T, R> = {
+          name,
+          on: (fn) => add({ kind: "on", event: name, fn, priority: 0 }),
+          handle: (fn, accepts) => add({ kind: "handle", event: name, fn, accepts, priority: 0 }),
+          use: (fn, priority = 0) => add({ kind: "use", event: name, fn, priority }),
+          emit: (value, options) =>
+            this.dispatch(true, owner, name, value, signal, options) as Promise<void>,
+          request: (value, options) =>
+            this.dispatch(false, owner, name, value, signal, options) as Promise<R>,
+        }
+        channels.set(name, Object.freeze(channel))
+        return channel
+      },
+      list: () => {
+        signal.throwIfAborted()
+        const names = new Set<string>()
+        for (const entry of this.registrations)
+          if (entry.ready()) for (const name of entry.names()) names.add(name)
+        return [...names].sort()
+      },
+    }
     return {
+      events,
       on: <K extends string>(event: K, fn: (value: Input<K>, meta: Meta) => Maybe<void>) =>
         add({ kind: "on", event, fn, priority: 0 }),
       handle: <K extends string>(event: K, fn: Handler<K>, accepts?: (data: Input<K>) => boolean) =>

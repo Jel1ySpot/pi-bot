@@ -3,6 +3,40 @@ title: 事件与中间件
 description: 区分多人订阅和单一响应，用 next 改写请求及结果。
 ---
 
+## 跨插件注册事件
+
+发布方和订阅方在各自的 `setup(ctx)` 中调用 `ctx.events.register<T, R>(name)`。双方只需约定相同的事件名和数据格式，类型在各自代码里声明。第一个类型参数是输入，第二个是请求结果，广播可以省略第二个参数。
+
+例如，笔记插件保存笔记后，向其他插件发送标题。
+
+```ts
+const saved = ctx.events.register<{ title: string }>("notes.saved")
+ctx.action("save", async (title, signal) => {
+  if (typeof title !== "string" || !title.trim()) throw Error("标题不能为空")
+  ctx.set("title", title)
+  await saved.emit({ title }, signal)
+  return true
+})
+```
+
+另一个插件可以在笔记插件启动前注册监听器。接收数据时可检查来源和字段，TypeScript 类型不会自动校验运行时数据。
+
+```ts
+type Note = { title: string }
+const saved = ctx.events.register<Note>("notes.saved")
+saved.on((note, meta) => {
+  if (meta.origin === "notes" && typeof note?.title === "string") {
+    ctx.set("lastTitle", note.title)
+  }
+})
+```
+
+同一作用域重复注册会得到同一个接口。各插件通过自己的接口发送和监听，调用方身份、取消信号和中间件策略与按名称调用一致。原来的 `ctx.emit("notes.saved", data)` 也能触发上面的监听器。停止或重载插件会清理它的注册和监听器，其他插件的同名注册继续有效。
+
+`ctx.events.list()` 按名称排序并去重，只返回当前 Runtime 内就绪插件显式注册的事件名。列表中存在某个名称不保证有处理器。广播只通知当前就绪的监听器，不补发历史事件。
+
+需要返回值时，用 `ctx.events.register<{ id: string }, number>("notes.count")`，响应方调用 `.handle(({ id }) => ...)`，请求方调用 `await channel.request({ id })`。不要在多个插件间传递绑定了本插件身份的接口对象。
+
 ## 广播
 
 `on` 订阅 `emit`。所有订阅者并行执行；即使一个失败，也会等待其他订阅者结束，然后抛出 `AggregateError`。不要在订阅者间共享可变状态来表达处理顺序。

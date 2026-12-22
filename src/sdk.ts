@@ -264,6 +264,24 @@ export type Middleware<K extends string> = (
   next: (replacement?: Input<K>) => Promise<Output<K>>,
   meta: Meta,
 ) => Maybe<Output<K>>
+/** A named Bus endpoint bound to the registering plugin's lifetime and identity. */
+export interface PluginEventChannel<T, R = void> {
+  readonly name: string
+  on(fn: (value: T, meta: Meta) => Maybe<void>): void
+  emit(value: T, options?: AbortSignal | DispatchOptions): Promise<void>
+  handle(fn: (value: T, meta: Meta) => Maybe<R>, accepts?: (value: T) => boolean): void
+  request(value: T, options?: AbortSignal | DispatchOptions): Promise<R>
+  use(
+    fn: (value: T, next: (replacement?: T) => Promise<R>, meta: Meta) => Maybe<R>,
+    priority?: number,
+  ): void
+}
+export interface EventRegistry {
+  /** Types are local declarations. Participants agree on the payload and result by name. */
+  register<T = unknown, R = void>(name: string): PluginEventChannel<T, R>
+  /** Names explicitly registered by ready plugins on this Runtime. */
+  list(): string[]
+}
 export type Field = {
   label: string
   description?: string
@@ -403,6 +421,7 @@ export type WebMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "
 /** request.signal tracks the transport. The client and signal also stop on plugin unload. */
 export type WebHandler = (request: Request, client: Client, signal: AbortSignal) => Maybe<Response>
 export interface Context {
+  readonly events: EventRegistry
   readonly client: Client
   /** Server-side HTTP requests using this runtime's current proxy. Pass the caller's signal. */
   readonly fetch: typeof globalThis.fetch

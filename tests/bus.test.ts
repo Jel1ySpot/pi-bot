@@ -2,6 +2,54 @@ import { test } from "node:test"
 import { expect } from "expect"
 import { Bus } from "../src/bus"
 
+test("registered channels share dispatch by name and keep each owner's scope", async () => {
+  const bus = new Bus()
+  const stop = new AbortController()
+  let ready = false
+  const source = bus.scope("source", new AbortController().signal)
+  const consumer = bus.scope("consumer", stop.signal, () => ready)
+  const seen: string[] = []
+  const receive = consumer.events.register<{ text: string }>("notes.created")
+  receive.on(({ text }, meta) => {
+    seen.push(meta.origin + "/" + text)
+  })
+  expect(consumer.events.register("notes.created")).toBe(receive)
+  expect(source.events.list()).toEqual([])
+  await source.emit("notes.created", { text: "early" })
+  ready = true
+  expect(source.events.list()).toEqual(["notes.created"])
+  const send = source.events.register<{ text: string }>("notes.created")
+  expect(source.events.list()).toEqual(["notes.created"])
+  expect(new Bus().scope("source", new AbortController().signal).events.list()).toEqual([])
+  await send.emit({ text: "new" })
+  await source.emit("notes.created", { text: "legacy" })
+  stop.abort()
+  await send.emit({ text: "late" })
+  expect(seen).toEqual(["source/new", "source/legacy"])
+  expect(source.events.list()).toEqual(["notes.created"])
+  expect(() => receive.on(() => {})).toThrow()
+  await expect(receive.emit({ text: "late" })).rejects.toThrow()
+  expect(() => source.events.register("  ")).toThrow()
+})
+
+test("registered requests support middleware policy, cancellation and removal", async () => {
+  const bus = new Bus()
+  const stop = new AbortController()
+  const plugin = bus.scope("numbers", stop.signal)
+  const caller = bus.scope("caller", new AbortController().signal)
+  const channel = plugin.events.register<number, string>("numbers.format")
+  channel.use((n, next) => next(n + 1))
+  channel.handle((n) => String(n), (n) => n > 0)
+  const formatted: string = await channel.request(1)
+  expect(formatted).toBe("2")
+  expect(await caller.request("numbers.format", 1, { middleware: false })).toBe("1")
+  await expect(channel.request(-2)).rejects.toThrow("没有插件处理")
+  await expect(channel.request(1, AbortSignal.abort())).rejects.toThrow()
+  stop.abort()
+  expect(caller.events.list()).toEqual([])
+  await expect(caller.request("numbers.format", 1)).rejects.toThrow()
+})
+
 test("active child events keep inherited limits but detached tasks start with their own policy", async () => {
   const bus = new Bus()
   const ctx = bus.scope("task", new AbortController().signal)
