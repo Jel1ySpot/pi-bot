@@ -9,8 +9,15 @@ import { fileURLToPath } from "node:url"
 import { Runtime } from "./runtime"
 import { builtins } from "./builtins"
 import type { Packages } from "./packages"
+import { registerUpdates } from "./update"
 
-export async function serve(path: string, port = 3210, packages?: Packages, key?: string) {
+export async function serve(
+  path: string,
+  port = 3210,
+  packages?: Packages,
+  key?: string,
+  install?: Parameters<typeof registerUpdates>[1],
+) {
   const sessions = access(path, key)
   const runtime = new Runtime(
     path,
@@ -29,6 +36,7 @@ export async function serve(path: string, port = 3210, packages?: Packages, key?
         enabled: true,
         plugin: {
           setup(ctx) {
+            if (install) registerUpdates(ctx, install)
             ctx.settings.register({
               shortcut: { type: "select", label: "发送快捷键", options: ["Enter", "Ctrl + Enter"] },
               prompts: { type: "boolean", label: "显示快捷提示词", default: true },

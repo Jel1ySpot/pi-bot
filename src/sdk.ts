@@ -227,6 +227,7 @@ export interface Events extends PluginEvents {
     void,
   ]
   "app.ready": [Readonly<{ running: readonly string[] }>, void]
+  /** Also emitted before a host update restarts the executable. Persist volatile state here. */
   "app.stopping": [Readonly<{ running: readonly string[] }>, void]
   "bot.message": [Received, void]
   "bot.send": [Outgoing, void]
@@ -379,6 +380,13 @@ export type Snapshot = {
   models: string[]
   threads: Thread[]
   preferences: Omit<InferSettings<typeof import("./settings").appSchema>, "proxy">
+}
+/** Built-in webui actions via Client.call. Only the standalone WebUI host can install updates. */
+export type HostUpdate = {
+  current: string
+  phase: "idle" | "downloading" | "restarting" | "failed"
+  error?: string
+  release?: { version: string; digest: string; size: number; tag: string }
 }
 /** The same asynchronous contract is available in-process and over a transport. */
 export interface Client {
