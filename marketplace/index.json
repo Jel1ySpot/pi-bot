@@ -41,6 +41,20 @@
         "Koishi"
       ],
       "source": "https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/main/dist/manifest.json"
+    },
+    {
+      "id": "social-link-img",
+      "name": "分享链接卡片",
+      "description": "识别 X 帖子链接，将长文、多图、回复链和嵌套引用排成一张 PNG 长图。内置中日韩字体和 Twemoji，需配置 X 登录会话。",
+      "tags": [
+        "X",
+        "Twitter",
+        "分享链接",
+        "卡片",
+        "长图",
+        "Twemoji"
+      ],
+      "source": "https://raw.githubusercontent.com/Jel1ySpot/social-link-img/main/dist/manifest.json"
     }
   ]
 }

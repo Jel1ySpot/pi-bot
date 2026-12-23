@@ -22,7 +22,7 @@ test("market rejects ambiguous or untrusted listings and falls back to bundled p
     expect(() => parseIndex({ version: 1, plugins })).toThrow()
   }
   expect(parseIndex(bundled).map((item) => item.id)).toEqual(
-    expect.arrayContaining(["pi-bot-qbot", "pi-bot-onebot", "pi-bot-command"]),
+    expect.arrayContaining(["pi-bot-qbot", "pi-bot-onebot", "pi-bot-command", "social-link-img"]),
   )
   const catalog = new Catalog(
     new Packages("", async () => bytes({ version: 2 })),
@@ -36,6 +36,13 @@ test("market rejects ambiguous or untrusted listings and falls back to bundled p
     {
       id: "pi-bot-command",
       source: "https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/main/dist/manifest.json",
+    },
+  ])
+  const cards = await catalog.search(() => undefined, { query: "Twitter 长图" })
+  expect(cards.entries).toMatchObject([
+    {
+      id: "social-link-img",
+      source: "https://raw.githubusercontent.com/Jel1ySpot/social-link-img/main/dist/manifest.json",
     },
   ])
 })
