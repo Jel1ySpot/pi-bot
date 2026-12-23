@@ -6,8 +6,8 @@ import { build } from "esbuild"
 import { create } from "tar"
 import { scaffoldFiles } from "../src/scaffold-archive"
 
-// 0.1.1 loses cancellation when intermediate AbortSignal.any() results are collected.
-const runtime = execFileSync("njx", ["toolchain", "install", "nanojs@alpha-0.1.2-7476fb4"], {
+// Pin the Full build so plugins can use WebAssembly SIMD.
+const runtime = execFileSync("njx", ["toolchain", "install", "nanojs@alpha-0.1.5-708ab1d"], {
   encoding: "utf8",
 }).trim()
 const output = resolve("dist-nano/pi-bot")

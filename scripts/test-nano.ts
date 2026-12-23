@@ -155,6 +155,18 @@ try {
   console.log("WebUI, auth, initializer and echo passed")
   const { id, token } = await client.plugins.develop("nano-test")
   const js = Buffer.from(`export default {setup(ctx){
+ ctx.action("simd",()=>{
+   // (func (export "x") (result i32) i32.const 42 i32x4.splat i32x4.extract_lane 0)
+   const bytes = Buffer.from("AGFzbQEAAAABBQFgAAF/AwIBAAcFAQF4AAAKCwEJAEEq/RH9GwAL","base64")
+   return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.x()
+ })
+ ctx.action("cancel",()=>{
+   const source = new AbortController()
+   let signal = source.signal
+   for(let i=0;i<8;i++) signal = AbortSignal.any([signal, new AbortController().signal])
+   source.abort("cancelled")
+   return signal.reason
+ })
  ctx.action("save",()=>{ctx.contexts.create({model:"local/echo"}).save("saved");return true})
  ctx.action("load",()=>ctx.contexts.load("saved").snapshot().model)
  ctx.action("proxy",async (_,signal)=>{
@@ -174,6 +186,9 @@ try {
     },
     files: { "plugin.js": js },
   })
+  assert.equal(await client.call(id, "simd"), 42)
+  assert.equal(await client.call(id, "cancel"), "cancelled")
+  console.log("WebAssembly SIMD and nested AbortSignal cancellation passed")
   await client.call(id, "save")
   await client.plugins.reload(id)
   assert.equal(await client.call(id, "load"), "local/echo")
