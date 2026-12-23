@@ -38,6 +38,8 @@ node docs/serve.ts
 
 打开「插件 → 插件市场」，搜索 [OneBot v11](https://github.com/Jel1ySpot/pi-bot-onebot) 或 [QQ 官方机器人](https://github.com/Jel1ySpot/pi-bot-qbot)。确认来源与摘要后安装，点「管理」配置并启用。点「检查更新 → 可更新」可查看并逐个确认升级。市场收录信息见[主仓库索引](marketplace/index.json)。
 
+使用 Pi Bot v0.7.0 或更高版本时，可在插件市场搜索并安装[指令前置](https://github.com/Jel1ySpot/pi-bot-command)。启用后，向已连接的 Bot 发送 `/help` 查看业务插件注册的指令。
+
 也可以在「安装插件 → GitHub 安装」中粘贴 [OneBot v11 安装清单](https://raw.githubusercontent.com/Jel1ySpot/pi-bot-onebot/main/dist/manifest.json)或其他可信清单地址。
 
 ## Skill 和 MCP

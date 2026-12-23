@@ -13,7 +13,7 @@ const source = "https://raw.githubusercontent.com/org/repo/main/dist/manifest.js
 const demo = { id: "demo", name: "Demo", description: "测试", tags: ["QQ"], source }
 const bytes = (data: unknown) => Buffer.from(JSON.stringify(data))
 
-test("market rejects ambiguous or untrusted listings and falls back to bundled adapters", async () => {
+test("market rejects ambiguous or untrusted listings and falls back to bundled plugins", async () => {
   for (const plugins of [
     [demo, demo],
     [{ ...demo, source: "https://example.org/manifest.json" }],
@@ -22,7 +22,7 @@ test("market rejects ambiguous or untrusted listings and falls back to bundled a
     expect(() => parseIndex({ version: 1, plugins })).toThrow()
   }
   expect(parseIndex(bundled).map((item) => item.id)).toEqual(
-    expect.arrayContaining(["pi-bot-qbot", "pi-bot-onebot"]),
+    expect.arrayContaining(["pi-bot-qbot", "pi-bot-onebot", "pi-bot-command"]),
   )
   const catalog = new Catalog(
     new Packages("", async () => bytes({ version: 2 })),
@@ -31,6 +31,13 @@ test("market rejects ambiguous or untrusted listings and falls back to bundled a
   const result = await catalog.search(() => undefined, { query: "扫码 qBot" })
   expect(result.index).toBe("bundled")
   expect(result.entries).toMatchObject([{ id: "pi-bot-qbot", status: "unavailable" }])
+  const commands = await catalog.search(() => undefined, { query: "指令 command" })
+  expect(commands.entries).toMatchObject([
+    {
+      id: "pi-bot-command",
+      source: "https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/main/dist/manifest.json",
+    },
+  ])
 })
 
 for (const mode of ["local", "http"])

@@ -27,6 +27,20 @@
         "腾讯"
       ],
       "source": "https://raw.githubusercontent.com/Jel1ySpot/pi-bot-qbot/main/dist/manifest.json"
+    },
+    {
+      "id": "pi-bot-command",
+      "name": "指令前置",
+      "description": "解析带前缀的 Bot 消息，支持指令别名、参数、选项和自动帮助。需要 Pi Bot v0.7.0 或更高版本。",
+      "tags": [
+        "指令",
+        "命令",
+        "Command",
+        "前缀",
+        "帮助",
+        "Koishi"
+      ],
+      "source": "https://raw.githubusercontent.com/Jel1ySpot/pi-bot-command/main/dist/manifest.json"
     }
   ]
 }
