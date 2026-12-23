@@ -3,7 +3,7 @@ import { RefreshCw, Download } from "lucide-react"
 import type { HostUpdate } from "../src/sdk"
 import { client } from "./api"
 
-export function Update({ dirty }: { dirty: boolean }) {
+export function Update() {
   const [status, set] = useState<HostUpdate>()
   const [pending, busy] = useState(false)
   const [notice, report] = useState("")
@@ -90,7 +90,7 @@ export function Update({ dirty }: { dirty: boolean }) {
             <button
               className="primary"
               type="button"
-              disabled={pending || dirty}
+              disabled={pending}
               onClick={() => request(true)}
             >
               <Download />
@@ -98,7 +98,6 @@ export function Update({ dirty }: { dirty: boolean }) {
             </button>
           </div>
           <small>SHA-256 · {release.digest}</small>
-          {dirty && <p>请先保存应用设置。</p>}
         </>
       )}
       <p role="status">

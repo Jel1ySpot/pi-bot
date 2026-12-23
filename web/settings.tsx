@@ -132,9 +132,7 @@ export function Preferences({ state, refresh }: { state: State; refresh: () => P
           )}
           {error && <p role="alert">{error}</p>}
           {snapshot?.id === "$app" &&
-            state.plugins.some((p) => p.manifest.id === "webui" && p.running) && (
-              <Update dirty={busy || data !== snapshot.values} />
-            )}
+            state.plugins.some((p) => p.manifest.id === "webui" && p.running) && <Update />}
         </form>
       </div>
     </section>
