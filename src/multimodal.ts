@@ -1,4 +1,11 @@
-import { isMedia, mediaLimit, message as richMessage, type Context, type Message } from "./sdk"
+import {
+  hasMedia,
+  isMedia,
+  mediaLimit,
+  message as richMessage,
+  type Context,
+  type Message,
+} from "./sdk"
 import { check } from "./packages"
 import { usage } from "./checkpoint"
 
@@ -14,7 +21,7 @@ export async function resolveMessage(
   const parts = richMessage(m.segments).segments
   let total = 0
   for (const part of parts) {
-    if (!isMedia(part)) continue
+    if (!hasMedia(part)) continue
     if (part.ref && m.source && !part.src?.startsWith("data:")) {
       const { bot, channel, thread } = m.source
       check(typeof bot === "string" && typeof channel === "string", "无效的附件来源")

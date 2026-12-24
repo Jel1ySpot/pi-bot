@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { check, identifier } from "./packages"
 import type { Builtin } from "./runtime"
 import type { Address, BotStatus, Incoming, Outgoing } from "./sdk"
-import { isMedia, message, type Segment } from "./segments"
+import { hasMedia, isMedia, message, type Segment } from "./segments"
 
 export type Room = Address & {
   title?: string
@@ -247,7 +247,8 @@ export const inbox: Builtin = {
               part.type === "text" || status.segments?.includes(part.type),
               "适配器不支持该消息类型",
             )
-            if (isMedia(part)) check(part.src?.startsWith("data:") && !part.ref, "请从设备上传附件")
+            if (hasMedia(part))
+              check(part.src?.startsWith("data:") && !part.ref, "请从设备上传附件")
           }
         }
         const quote = b.quote === undefined ? undefined : field(b.quote)

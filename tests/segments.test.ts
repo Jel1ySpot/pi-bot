@@ -23,6 +23,11 @@ test("segments validate sources and structured data, with safe text fallback", (
   ).toBe("@22 hi[笑][贴纸 挥手][贴纸 pack-2][文件 note]")
   for (const id of ["", " ", "a\nb", "a".repeat(129)])
     expect(() => h.message([h.sticker(id)])).toThrow()
+  expect(() => h.message([h.sticker("1", "笑", "data:audio/wav;base64,YQ==")])).toThrow()
+  expect(() => h.message([h.sticker(undefined)])).toThrow()
+  const sticker = h.sticker("data:image/gif;base64,YQ==", "挥手")
+  expect(h.message([sticker]).segments[0]).toMatchObject({ type: "sticker", size: 1 })
+  expect(() => h.message(Array(13).fill(sticker))).toThrow("12 个附件")
   for (const src of [
     "file:///etc/passwd",
     "javascript:void(0)",
@@ -50,6 +55,7 @@ test("rich replies, history, member discovery, lazy media, expansion, restart an
     h.at("8"),
     { ...h.custom("app:post", { id: "3" }), expandable: true },
     h.sticker("1", "挥手"),
+    h.sticker("3", "跳舞", bytes),
   ]
   const mock: Builtin = {
     enabled: true,
@@ -101,6 +107,12 @@ test("rich replies, history, member discovery, lazy media, expansion, restart an
     rt = new Runtime(root, [mock, inbox])
     await rt.start()
     expect(await call("media", pointer)).toBe(bytes)
+    expect(await call("media", { ...pointer, position: 6 })).toBe(bytes)
+    await expect(
+      call("send", { ...a, segments: [h.sticker("https://example.com/a.gif")] }),
+    ).rejects.toThrow("请从设备上传附件")
+    await call("send", { ...a, segments: [h.sticker(undefined, "笑", bytes)] })
+    expect(sent.at(-1)?.segments?.[0]).toMatchObject({ type: "sticker", src: bytes, size: 3 })
     expect((await call<Line[]>("messages", a))[0]?.segments?.[5]).toEqual(h.sticker("1", "挥手"))
     await call("send", { ...a, segments: [h.sticker("2")] })
     expect(sent.at(-1)).toMatchObject({

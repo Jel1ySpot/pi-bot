@@ -54,7 +54,7 @@ await ctx.request("bot.send", {
 | `text` | text | 纯文本 |
 | `at` | id、可选 name | 成员 ID，`all` 表示全体 |
 | `face` | id、可选 name、emoji | 发送平台表情 ID，名称和 Unicode 用于预览 |
-| `sticker` | id、可选 name | 用 `h.sticker("42", "挥手")` 发送平台贴纸，文本摘要为 `[贴纸 挥手]`，省略名称时显示 ID |
+| `sticker` | src 或 ref、可选 id、name、size | 用 `h.sticker("42", "挥手", src)` 或 `h.sticker(src, "挥手")` 发送图片贴纸。只有平台 ID 时也可用 `h.sticker("42")` |
 | `image`、`audio`、`video`、`file` | src 或 ref、可选 name、size、options | src 接受 HTTPS 或 Base64 Data URL，ref 为适配器解析的资源引用，size 单位为字节 |
 | `custom` | kind、data、可选 name、expandable | kind 使用 `适配器:名称`，data 是字符串字典。可展开的消息由适配器按需读取 |
 
@@ -64,7 +64,9 @@ await ctx.request("bot.send", {
 
 通过 `ctx.bot` 的第三个参数声明能力。页面根据 `status()` 渲染工具栏。`faces` 和 `stickers` 分别提供表情和贴纸列表，也可直接输入 ID。`standalone` 声明需单发的类型，`mediaOptions` 描述媒体选项，`forms` 描述扩展段的名称和字段。发送适配器必须校验字段，并将消息段逐项转换为平台格式。
 
-QBot 和 OneBot 适配器将 `faceType=6` 映射到 `sticker`。QBot 使用正文标签的 `faceId`，OneBot 使用 `face` 段的 `data.id`。普通表情仍用 `h.face`。发送前请确认适配器的 `segments` 含 `sticker`，并确认平台支持该扩展。
+QBot 将 `faceType=6` 标签和对应图片附件合为一个 `sticker` 段，保留标签在正文里的位置。OneBot 从带该标记的 `face` 或 `image` 段读取图片和文件引用。普通表情仍用 `h.face`。
+
+贴纸图片沿用图片的来源校验、附件数量和大小限制。消息中心可上传贴纸图片，远程图片由用户点击加载。只有 ID 时显示文字摘要。发送前请确认适配器的 `segments` 含 `sticker`，并确认平台支持该扩展。
 
 ```ts
 const receive = ctx.bot("office", async (msg, { signal }) => {

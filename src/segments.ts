@@ -1,7 +1,6 @@
 /** Transport-neutral, JSON-serializable message content in display order. */
 export type MediaKind = "image" | "audio" | "video" | "file"
-export type MediaSegment = {
-  type: MediaKind
+type MediaFields = {
   /** HTTPS or base64 data URL. A platform-only resource can instead carry a ref. */
   src?: string
   ref?: string
@@ -9,6 +8,8 @@ export type MediaSegment = {
   size?: number
   options?: Record<string, string>
 }
+export type StickerSegment = MediaFields & { type: "sticker"; id?: string }
+export type MediaSegment = (MediaFields & { type: MediaKind }) | StickerSegment
 export type CustomSegment = {
   type: "custom"
   kind: string
@@ -39,12 +40,18 @@ export type Segment =
   | { type: "text"; text: string }
   | ({ type: "at" } & Member)
   | ({ type: "face" } & Face)
-  | ({ type: "sticker" } & Sticker)
   | MediaSegment
 export type RichMessage = { text: string; segments: Segment[] }
 export const mediaLimit = 8 * 1024 * 1024
 export const isMedia = (s: Segment): s is MediaSegment =>
-  s.type === "image" || s.type === "audio" || s.type === "video" || s.type === "file"
+  s.type === "image" ||
+  s.type === "audio" ||
+  s.type === "video" ||
+  s.type === "file" ||
+  s.type === "sticker"
+/** ID-only stickers have a text fallback and require no media resolution. */
+export const hasMedia = (s: Segment): s is MediaSegment & ({ src: string } | { ref: string }) =>
+  isMedia(s) && (!!s.src || !!s.ref)
 export function describe(s: Segment): string {
   switch (s.type) {
     case "custom":
@@ -58,7 +65,7 @@ export function describe(s: Segment): string {
     case "face":
       return "[" + (s.name || "表情 " + s.id) + "]"
     case "sticker":
-      return "[贴纸 " + (s.name || s.id) + "]"
+      return s.name || s.id ? "[贴纸 " + (s.name || s.id) + "]" : "[贴纸]"
     case "file":
       return "[文件" + (s.name ? " " + s.name : "") + "]"
     case "audio":
@@ -75,7 +82,8 @@ function str(value: unknown, limit: number, required = false): string | undefine
     throw Error("消息段属性无效")
   return value
 }
-export function mediaSource(src: unknown, kind: MediaKind): string {
+export function mediaSource(src: unknown, kind: MediaSegment["type"]): string {
+  if (kind === "sticker") kind = "image"
   if (typeof src !== "string") throw Error("缺少媒体数据")
   if (src.startsWith("https://") && src.length <= 8192) {
     const url = new URL(src)
@@ -141,14 +149,17 @@ function checked(values: unknown): Segment[] {
       if (!/^[a-z][\w-]*:[\w.-]+$/i.test(kind)) throw Error("扩展消息段需要命名空间")
       return { type, kind, name, data: attrs(s.data), expandable: s.expandable === true }
     }
-    if (type === "at" || type === "face" || type === "sticker") {
+    if (type === "at" || type === "face") {
       const id = str(s.id, 128, true)!
       if (!id.trim()) throw Error("无效的消息段 ID")
       return type === "face" ? { type, id, name, emoji: str(s.emoji, 32) } : { type, id, name }
     }
     if (!isMedia(s)) throw Error("未知的消息段类型")
+    const id = s.type === "sticker" ? str(s.id, 128) : undefined
+    if (id && !id.trim()) throw Error("无效的消息段 ID")
     const ref = str(s.ref, 2048)
     const src = s.src === undefined ? undefined : mediaSource(s.src, s.type)
+    if (s.type === "sticker" && id && !src && !ref) return { type: "sticker", id, name }
     if (!src && !ref) throw Error("缺少媒体来源")
     let size = s.size
     if (src?.startsWith("data:")) {
@@ -161,7 +172,8 @@ function checked(values: unknown): Segment[] {
       throw Error("无效的文件大小")
     if (++count > 12 || bytes > mediaLimit)
       throw Error("每条消息最多 12 个附件，内嵌数据合计不超过 8 MiB")
-    return { type: s.type, src, ref, name, size, options: s.options ? attrs(s.options) : undefined }
+    const media = { src, ref, name, size, options: s.options ? attrs(s.options) : undefined }
+    return s.type === "sticker" ? { type: s.type, id, ...media } : { type: s.type, ...media }
   })
 }
 export function message(values: readonly Segment[]): RichMessage {
@@ -180,7 +192,11 @@ export const h = {
   text: (text: string): Segment => ({ type: "text", text }),
   at: (id: string, name?: string): Segment => ({ type: "at", id, name }),
   face: (id: string, name?: string, emoji?: string): Segment => ({ type: "face", id, name, emoji }),
-  sticker: (id: string, name?: string): Segment => ({ type: "sticker", id, name }),
+  sticker: (id: string | undefined, name?: string, src?: string): StickerSegment => {
+    if (src === undefined && id && /^(?:https:\/\/|data:)/.test(id))
+      return { type: "sticker", name, src: id }
+    return src === undefined ? { type: "sticker", id, name } : { type: "sticker", id, name, src }
+  },
   image: (src: string, name?: string): MediaSegment => ({ type: "image", src, name }),
   audio: (src: string, name?: string): MediaSegment => ({ type: "audio", src, name }),
   video: (src: string, name?: string): MediaSegment => ({ type: "video", src, name }),

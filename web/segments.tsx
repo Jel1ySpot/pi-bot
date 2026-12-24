@@ -101,9 +101,15 @@ function Attachment({
           {part.size ? <small>{Math.ceil(part.size / 1024)} KB</small> : null}
         </button>
       )}
-      {source && !error && part.type === "image" && (
+      {source && !error && (part.type === "image" || part.type === "sticker") && (
         <a href={file} download={name} target="_blank" rel="noreferrer">
-          <img src={source} alt={name} referrerPolicy="no-referrer" onError={broken} />
+          <img
+            className={part.type === "sticker" ? "ibSticker" : undefined}
+            src={source}
+            alt={name}
+            referrerPolicy="no-referrer"
+            onError={broken}
+          />
         </a>
       )}
       {source && !error && part.type === "audio" && (
@@ -176,6 +182,12 @@ export function Piece({
   load?: () => Promise<string>
   expand?: () => Promise<ExpandedMessage[]>
 }) {
+  if (part.type === "sticker" && !part.inline && !part.src && !part.ref)
+    return (
+      <span className="ibFace" title={part.id}>
+        {describe(part)}
+      </span>
+    )
   if (isMedia(part)) return <Attachment part={part} load={load} />
   if (part.type === "custom") return <Extra part={part} expand={expand} />
   if (part.type === "at")
@@ -184,10 +196,10 @@ export function Piece({
         {describe(part)}
       </span>
     )
-  if (part.type === "face" || part.type === "sticker")
+  if (part.type === "face")
     return (
-      <span className="ibFace" title={part.type === "sticker" ? part.id : describe(part)}>
-        {(part.type === "face" && hasEmoji && part.emoji) || describe(part)}
+      <span className="ibFace" title={describe(part)}>
+        {(hasEmoji && part.emoji) || describe(part)}
       </span>
     )
   return <>{part.text}</>
@@ -274,12 +286,15 @@ export function Tools({
       fail(String(e))
     }
   }
-  async function upload(file: File, type: MediaKind, recorded = false) {
+  async function upload(file: File, type: MediaSegment["type"], recorded = false) {
     working(true)
     try {
       if (recorded && encodeRecording) file = await encodeRecording(file)
-      const part = await read(file, type)
-      if (alive.current) append(part)
+      const part = await read(file, type === "sticker" ? "image" : type)
+      if (alive.current)
+        append(
+          type === "sticker" ? h.sticker(query.trim() || undefined, file.name, part.src) : part,
+        )
     } catch (e) {
       if (alive.current) fail(String(e))
     } finally {
@@ -412,6 +427,21 @@ export function Tools({
             </button>
             {(menu === "face" || menu === "sticker") && (
               <>
+                {menu === "sticker" && (
+                  <label className="ibStickerUpload">
+                    <ImagePlus /> 上传贴纸图片
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={disabled}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        e.target.value = ""
+                        if (file) void upload(file, "sticker")
+                      }}
+                    />
+                  </label>
+                )}
                 <div className="ibFaces">
                   {choices?.map((f) => (
                     <button
@@ -519,14 +549,15 @@ export function Tools({
         <div className="ibParts">
           {parts.map((part, i) => (
             <div key={i}>
-              {part.type === "image" ? (
+              {part.type === "image" ||
+              (part.type === "sticker" && part.src?.startsWith("data:")) ? (
                 <img src={part.src} alt={part.name} />
               ) : part.type === "audio" ? (
                 <audio controls src={part.src} />
               ) : (
                 <span title={describe(part)}>
                   {isMedia(part)
-                    ? part.name
+                    ? part.name || describe(part)
                     : part.type === "face" && hasEmoji && part.emoji
                       ? part.emoji
                       : describe(part)}

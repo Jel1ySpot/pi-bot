@@ -362,8 +362,8 @@ export async function nativeStep(
 ): Promise<StepResult> {
   for (const msg of req.messages)
     for (const part of msg.segments ?? []) {
-      if (part.type === "image")
-        check(model.input.includes(part.type), model.id + " 未声明支持图片输入")
+      if (part.type === "image" || (part.type === "sticker" && part.src))
+        check(model.input.includes("image"), model.id + " 未声明支持图片输入")
     }
   const wire = wireContent(model.api, req.messages)
   const { history, positions } = context(req.messages, model, !!wire)

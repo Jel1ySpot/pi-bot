@@ -38,7 +38,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/builtins.ts` 提供默认 Chat、本地回显和独立 OpenAI 兼容服务。`src/providers.ts` 与 `src/discovery.ts` 负责模型目录、自定义服务、模型发现和高级参数。模型 ID 按首个斜线拆分为 `provider/modelname`，提供方 ID 全局唯一。新增格式检查模型库的 KnownApi 覆盖和离线测试。
 
 - `ctx.bot(id, send, options?)` 可选注册状态和联系人查询。按 ID 路由 `bot.status` 和 `bot.contacts`，旧适配器默认无通讯录。发送成功后 Runtime 广播 `bot.sent` 及可选的回执 ID，发送失败时不广播，观察者失败不改变发送结果。入站可提供 `authorName`、`channelName` 和 `quote`。位于相邻仓库的 OneBot v11 适配器仅依赖 SDK。
-- `src/segments.ts` 定义消息段、`h` 构造函数、摘要及校验，通过 SDK 导出并随初始化器分发。富消息以有序 segments 为准，text 是纯文本回退，quote 独立。适配器通过 status 声明可发送类型、表情、贴纸、表单与媒体选项。`h.sticker(id, name?)` 按平台 ID 引用贴纸，模型使用文字摘要，QQ 的 `faceType=6` 只在相邻的 QBot 和 OneBot 适配器中转换。按 ID 路由 `bot.members`、`bot.media` 和 `bot.expand`。平台类型用带命名空间的 custom 段，由适配器校验与转换。
+- `src/segments.ts` 定义消息段、`h` 构造函数、摘要及校验，通过 SDK 导出并随初始化器分发。富消息以有序 segments 为准，text 是纯文本回退，quote 独立。适配器通过 status 声明可发送类型、表情、贴纸、表单与媒体选项。`h.sticker(id, name, src)` 和 `h.sticker(src, name?)` 通过图片附件链路展示和传给模型，只有 ID 的贴纸使用文字摘要。QQ 的 `faceType=6` 和对应图片由相邻适配器合为一段。按 ID 路由 `bot.members`、`bot.media` 和 `bot.expand`。平台类型用带命名空间的 custom 段，由适配器校验与转换。
 - 内置 `bot-inbox` 位于 `src/inbox.ts`，用 `bot.message` 和 `bot.sent` 记录本地消息。每个 Bot 最多 5000 条，按频道和话题分组，SQLite 位于插件的 dataPath。不存 raw，不进入 AI 聊天历史。内嵌媒体单独保存并级联清理，编码后总额 256 MiB，按会话、序号和段位置读取。单条内嵌附件总量最多 8 MiB，HTTP action JSON 上限 12 MiB。`web/extensions.tsx` 根据内置来源、插件 ID 和扩展 ID 挂载随 WebUI 编译的页面，按运行版本销毁。外部插件继续走 ESM。`web/inbox.tsx` 和 `web/segments.tsx` 使用共享 Client 操作。远程媒体由用户主动加载，卡片内容按文本显示，禁止在页面或宿主中添加平台协议分支。
 
 ## Skill、工具与上下文

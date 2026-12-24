@@ -9,11 +9,19 @@ import { builtins } from "../src/builtins"
 import { h, userMessage, type Context, type Received } from "../src/sdk"
 import { handleApi } from "../src/http"
 import { httpClient } from "../src/remote"
-import { chatPayload, wireContent } from "../src/model-content"
+import { chatPayload, nativeContent, wireContent } from "../src/model-content"
 
 const image = h.image("data:image/png;base64,AQID")
 const file = h.file("data:application/octet-stream;base64,BAUG", "doc.pdf")
 const audio = h.audio("data:audio/wav;base64,BwgJ")
+const sticker = h.sticker("private-sticker", "挥手", "data:image/png;base64,CAkK")
+
+test("native models see sticker pixels and fall back to text only without media", () => {
+  expect(nativeContent(userMessage([sticker, h.sticker("42")]), ["image"])).toEqual([
+    { type: "image", data: "CAkK", mimeType: "image/png" },
+    { type: "text", text: "[贴纸 42]" },
+  ])
+})
 
 test("Chat, memory and two Agent steps retain attachments without leaking the bot event", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-media-"))
@@ -37,6 +45,7 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
           receive = c.bot("fixture", () => {}, {
             media(part, address) {
               expect(address.channel).toBe("private-channel")
+              if (part.type === "sticker" && part.ref === "private-sticker") return sticker.src!
               expect(part.ref).toBe("private-id")
               loads++
               return audio.src!
@@ -108,6 +117,7 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
         h.text("describe"),
         image,
         { type: "audio", ref: "private-id", options: { foo: "private-options" } },
+        { type: "sticker", ref: "private-sticker", name: "挥手" },
         file,
       ]),
     })
@@ -115,6 +125,7 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
       { type: "text", text: "describe" },
       { type: "image_url", image_url: { url: image.src } },
       { type: "input_audio", input_audio: { data: "BwgJ", format: "wav" } },
+      { type: "image_url", image_url: { url: sticker.src } },
       {
         type: "file",
         file: { filename: "doc.pdf", file_data: "data:application/pdf;base64,BAUG" },
@@ -163,11 +174,13 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
         providers: [{ provider: "remote", api, base, key: "test", models: ["test"] }],
       })
       requests.length = 0
-      const reply = await ctx.chat.send([image, file], { model })
+      const reply = await ctx.chat.send([image, sticker, file], { model })
       expect(requests).toHaveLength(1)
       const body = JSON.stringify(requests[0])
       expect(body).toContain(field)
       expect(body).toContain("AQID")
+      expect(body).toContain("CAkK")
+      expect(body).not.toContain("private-sticker")
       expect(body).toContain("BAUG")
     }
   } finally {

@@ -181,6 +181,7 @@ export type BotOptions = {
   status?: () => Omit<BotStatus, "contacts">
   contacts?: (signal: AbortSignal) => Maybe<BotContact[]>
   members?: (address: Address, signal: AbortSignal) => Maybe<Member[]>
+  /** Resolve a platform reference to media data. Stickers require an image source. */
   media?: (part: MediaSegment, address: Address, signal: AbortSignal) => Maybe<string>
   expand?: (part: CustomSegment, address: Address, signal: AbortSignal) => Maybe<ExpandedMessage[]>
 }

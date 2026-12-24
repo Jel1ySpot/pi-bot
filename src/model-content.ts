@@ -1,4 +1,4 @@
-import { describe, isMedia, type MediaSegment, type Message, type Segment } from "./sdk"
+import { describe, hasMedia, type MediaSegment, type Message, type Segment } from "./sdk"
 import { check } from "./packages"
 
 type Format = "chat" | "responses" | "anthropic" | "gemini"
@@ -21,6 +21,8 @@ const mimeTypes: Record<string, string> = {
   mp4: "video/mp4",
   webm: "video/webm",
   png: "image/png",
+  gif: "image/gif",
+  webp: "image/webp",
   jpeg: "image/jpeg",
   jpg: "image/jpeg",
 }
@@ -29,7 +31,10 @@ function resource(part: MediaSegment) {
   check(src, "附件未解析")
   const inline = src.startsWith("data:")
   const ext =
-    (part.name || (!inline ? new URL(src).pathname : "")).split(".").pop()?.toLowerCase() ?? ""
+    ((part.type !== "sticker" && part.name) || (!inline ? new URL(src).pathname : ""))
+      .split(".")
+      .pop()
+      ?.toLowerCase() ?? ""
   const declared = inline ? src.slice(5, src.indexOf(";")).toLowerCase() : ""
   const mime =
     declared && declared !== "application/octet-stream"
@@ -63,7 +68,7 @@ function block(format: Format, part: Segment): Record<string, unknown> {
     format === "gemini"
       ? { text: value }
       : { type: format === "responses" ? "input_text" : "text", text: value }
-  if (!isMedia(part)) return text(describe(part))
+  if (!hasMedia(part)) return text(describe(part))
   const p = resource(part)
   const { src, data, mime, inline, filename } = p
   if (format === "gemini") {
@@ -72,7 +77,7 @@ function block(format: Format, part: Segment): Record<string, unknown> {
       ? { inlineData: { mimeType: mime, data } }
       : { fileData: { mimeType: mime, fileUri: src } }
   }
-  if (part.type === "image") {
+  if (part.type === "image" || part.type === "sticker") {
     if (format === "chat") return { type: "image_url", image_url: { url: src } }
     if (format === "responses") return { type: "input_image", image_url: src, detail: "auto" }
     return {
@@ -128,7 +133,7 @@ export function chatPayload(messages: Message[]) {
       },
       ...round.results.map((r) => ({ role: "tool", tool_call_id: r.call.id, content: r.text })),
     ]),
-    { role, content: segments?.some(isMedia) ? segments.map((p) => block("chat", p)) : content },
+    { role, content: segments?.some(hasMedia) ? segments.map((p) => block("chat", p)) : content },
   ])
 }
 
@@ -138,7 +143,7 @@ export function wireContent(api: string, messages: Message[]) {
   if (!format) return
   const users = messages.filter((m) => m.role === "user")
   const parts = users.map((m) =>
-    m.segments?.some(isMedia) ? m.segments.map((p) => block(format, p)) : null,
+    m.segments?.some(hasMedia) ? m.segments.map((p) => block(format, p)) : null,
   )
   if (!parts.some(Boolean)) return
   return (payload: unknown) => {
@@ -164,18 +169,18 @@ export function wireContent(api: string, messages: Message[]) {
   }
 }
 export function nativeContent(message: Message, inputs: readonly string[]) {
-  if (!message.segments?.some(isMedia)) return message.content
+  if (!message.segments?.some(hasMedia)) return message.content
   return message.segments.map((p) => {
-    if (!isMedia(p)) return { type: "text" as const, text: describe(p) }
+    if (!hasMedia(p)) return { type: "text" as const, text: describe(p) }
     const r = resource(p)
     if (p.type === "file") {
       const text = textFile(r)
       if (text !== undefined) return { type: "text" as const, text }
     }
     check(
-      p.type === "image" && inputs.includes(p.type) && r.inline,
+      (p.type === "image" || p.type === "sticker") && inputs.includes("image") && r.inline,
       "模型接口不支持此附件或需要内嵌数据：" + p.type,
     )
-    return { type: p.type, data: r.data, mimeType: r.mime }
+    return { type: "image" as const, data: r.data, mimeType: r.mime }
   })
 }
