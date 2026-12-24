@@ -5,6 +5,7 @@ import {
   Video,
   AtSign,
   Smile,
+  Sticker,
   AudioLines,
   Mic,
   Square,
@@ -23,6 +24,7 @@ import {
   type BotStatus,
   type Address,
   type Member,
+  type Face,
   type MediaSegment,
   type MediaKind,
   type Segment,
@@ -182,10 +184,10 @@ export function Piece({
         {describe(part)}
       </span>
     )
-  if (part.type === "face")
+  if (part.type === "face" || part.type === "sticker")
     return (
-      <span className="ibFace" title={describe(part)}>
-        {(hasEmoji && part.emoji) || describe(part)}
+      <span className="ibFace" title={part.type === "sticker" ? part.id : describe(part)}>
+        {(part.type === "face" && hasEmoji && part.emoji) || describe(part)}
       </span>
     )
   return <>{part.text}</>
@@ -255,6 +257,7 @@ export function Tools({
   const recorder = useRef<MediaRecorder | null>(null)
   const alive = useRef(true)
   const supports = (type: Segment["type"]) => status?.segments?.includes(type)
+  const choices: Face[] | undefined = menu === "sticker" ? status?.stickers : status?.faces
   const forms = status?.forms ?? []
   const schema = forms.find((f) => f.kind === formId) ?? forms[0]
   const { parts, text } = draft
@@ -364,6 +367,7 @@ export function Tools({
     <>
       <div className="ibRichTools">
         {supports("face") && button("face", "表情", <Smile />)}
+        {supports("sticker") && button("sticker", "贴纸", <Sticker />)}
         {supports("at") && button("at", "提及成员", <AtSign />)}
         {pickers.map(
           ([type, title, Icon]) =>
@@ -406,14 +410,14 @@ export function Tools({
             <button className="ibDismiss" title="关闭面板" onClick={() => open("")}>
               <X />
             </button>
-            {menu === "face" && (
+            {(menu === "face" || menu === "sticker") && (
               <>
                 <div className="ibFaces">
-                  {status?.faces?.map((f) => (
+                  {choices?.map((f) => (
                     <button
                       key={f.id}
                       title={f.name || f.id}
-                      onClick={() => append(h.face(f.id, f.name, f.emoji))}
+                      onClick={() => append(h[menu](f.id, f.name, f.emoji))}
                     >
                       {hasEmoji && f.emoji}
                       <small>{f.name ?? f.id}</small>
@@ -423,11 +427,11 @@ export function Tools({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
-                    append(h.face(query.trim()))
+                    append(h[menu](query.trim()))
                   }}
                 >
                   <input
-                    placeholder="表情 ID"
+                    placeholder={menu === "sticker" ? "贴纸 ID" : "表情 ID"}
                     required
                     value={query}
                     onChange={(e) => search(e.target.value)}

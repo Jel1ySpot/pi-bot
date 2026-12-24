@@ -111,6 +111,10 @@ for (const mode of ["auto", "legacy"] as const)
       expect(await call("chat.history", chat)).toHaveLength(2)
       await call("chat.stop", chat)
       await call("chat.delete", chat)
+      const sticker = { type: "sticker", id: "42", name: "挥手" }
+      const reply = await call<Reply>("chat.send", { text: [sticker], model: "local/echo" })
+      expect(reply.turn.content).toContain("[贴纸 挥手]")
+      await call("chat.delete", { id: reply.conversation })
       await expect(call("chat.send", { text: 123 })).rejects.toThrow()
       expect(await call("chat.list")).toEqual([])
       const source = "https://raw.githubusercontent.com/org/repo/main/manifest.json"

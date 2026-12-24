@@ -16,9 +16,13 @@ test("segments validate sources and structured data, with safe text fallback", (
       h.at("22"),
       h.text(" hi"),
       h.face("1", "笑"),
+      h.sticker("1", "挥手"),
+      h.sticker("pack-2"),
       h.file("data:text/plain;base64,YQ==", "note"),
     ]).text,
-  ).toBe("@22 hi[笑][文件 note]")
+  ).toBe("@22 hi[笑][贴纸 挥手][贴纸 pack-2][文件 note]")
+  for (const id of ["", " ", "a\nb", "a".repeat(129)])
+    expect(() => h.message([h.sticker(id)])).toThrow()
   for (const src of [
     "file:///etc/passwd",
     "javascript:void(0)",
@@ -45,6 +49,7 @@ test("rich replies, history, member discovery, lazy media, expansion, restart an
     { type: "audio", ref: "voice" },
     h.at("8"),
     { ...h.custom("app:post", { id: "3" }), expandable: true },
+    h.sticker("1", "挥手"),
   ]
   const mock: Builtin = {
     enabled: true,
@@ -61,7 +66,7 @@ test("rich replies, history, member discovery, lazy media, expansion, restart an
             members: () => [{ id: "8" }],
             expand: () => [{ author: "A", text: "post" }],
             media: () => "data:audio/mpeg;base64,YQ==",
-            status: () => ({ segments: ["image", "at", "custom"] }),
+            status: () => ({ segments: ["image", "at", "custom", "sticker"] }),
           },
         )
         c.action("post", () =>
@@ -96,6 +101,12 @@ test("rich replies, history, member discovery, lazy media, expansion, restart an
     rt = new Runtime(root, [mock, inbox])
     await rt.start()
     expect(await call("media", pointer)).toBe(bytes)
+    expect((await call<Line[]>("messages", a))[0]?.segments?.[5]).toEqual(h.sticker("1", "挥手"))
+    await call("send", { ...a, segments: [h.sticker("2")] })
+    expect(sent.at(-1)).toMatchObject({
+      text: "[贴纸 2]",
+      segments: [{ type: "sticker", id: "2" }],
+    })
     expect(await call("media", { ...pointer, position: 2 })).toBe("data:audio/mpeg;base64,YQ==")
     expect(await call("expand", { ...pointer, position: 4 })).toEqual([
       { author: "A", text: "post" },

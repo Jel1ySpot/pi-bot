@@ -10,7 +10,7 @@ const revision = str.optional()
 const values = z.record(z.string(), z.unknown())
 const segments = z.array(
   z.looseObject({
-    type: z.enum(["text", "at", "face", "image", "audio", "video", "file", "custom"]),
+    type: z.enum(["text", "at", "face", "sticker", "image", "audio", "video", "file", "custom"]),
   }),
 )
 const message = z

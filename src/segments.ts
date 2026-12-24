@@ -32,12 +32,14 @@ export type SegmentForm = {
 }
 export type ExpandedMessage = { author: string; text: string; segments?: Segment[] }
 export type Face = { id: string; name?: string; emoji?: string }
+export type Sticker = { id: string; name?: string }
 export type Member = { id: string; name?: string }
 export type Segment =
   | CustomSegment
   | { type: "text"; text: string }
   | ({ type: "at" } & Member)
   | ({ type: "face" } & Face)
+  | ({ type: "sticker" } & Sticker)
   | MediaSegment
 export type RichMessage = { text: string; segments: Segment[] }
 export const mediaLimit = 8 * 1024 * 1024
@@ -55,6 +57,8 @@ export function describe(s: Segment): string {
       return "@" + (s.id === "all" ? "全体成员" : s.name || s.id)
     case "face":
       return "[" + (s.name || "表情 " + s.id) + "]"
+    case "sticker":
+      return "[贴纸 " + (s.name || s.id) + "]"
     case "file":
       return "[文件" + (s.name ? " " + s.name : "") + "]"
     case "audio":
@@ -137,10 +141,10 @@ function checked(values: unknown): Segment[] {
       if (!/^[a-z][\w-]*:[\w.-]+$/i.test(kind)) throw Error("扩展消息段需要命名空间")
       return { type, kind, name, data: attrs(s.data), expandable: s.expandable === true }
     }
-    if (type === "at" || type === "face") {
+    if (type === "at" || type === "face" || type === "sticker") {
       const id = str(s.id, 128, true)!
       if (!id.trim()) throw Error("无效的消息段 ID")
-      return type === "at" ? { type, id, name } : { type, id, name, emoji: str(s.emoji, 32) }
+      return type === "face" ? { type, id, name, emoji: str(s.emoji, 32) } : { type, id, name }
     }
     if (!isMedia(s)) throw Error("未知的消息段类型")
     const ref = str(s.ref, 2048)
@@ -176,6 +180,7 @@ export const h = {
   text: (text: string): Segment => ({ type: "text", text }),
   at: (id: string, name?: string): Segment => ({ type: "at", id, name }),
   face: (id: string, name?: string, emoji?: string): Segment => ({ type: "face", id, name, emoji }),
+  sticker: (id: string, name?: string): Segment => ({ type: "sticker", id, name }),
   image: (src: string, name?: string): MediaSegment => ({ type: "image", src, name }),
   audio: (src: string, name?: string): MediaSegment => ({ type: "audio", src, name }),
   video: (src: string, name?: string): MediaSegment => ({ type: "video", src, name }),
