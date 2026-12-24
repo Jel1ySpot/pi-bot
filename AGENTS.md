@@ -59,7 +59,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/scaffold.ts` 在 `/npm/` 仅提供 `create-pi-bot-plugin` 及本机配套 SDK。发布包与初始化器共用 `scaffoldFiles` 白名单。修改模板后验证 npm 创建、类型检查、Vite 首次同步、代码和资源变更及正式构建。`.env.local` 只由开发脚本读取，不进入构建或发布物。
 
 - `marketplace/index.json` 是主仓库维护的市场索引，随发布包分发。`src/marketplace.ts` 按需从主仓库 main 读取，失败时回退到上次有效索引或内置副本。通过 `Packages.preview` 并发检查各插件的清单和 ID，缓存远程结果，每次查询重新比对本机来源、版本和摘要。`src/market-query.ts` 共享搜索和来源匹配规则。WebUI、插件和 MCP 通过 `plugins.marketplace` 查询，安装和更新仍使用已有管理器并绑定确认过的摘要。新增收录或修改索引格式时更新 `tests/marketplace.test.ts`。
-- `src/packages.ts` 校验 GitHub Raw HTTPS 清单、文件路径、大小和 SHA-256。每个目录只有 `manifest.json`、一个入口（默认 `plugin.cjs`，兼容旧版 ESM `plugin.js`）和可选 `assets/`。`scripts/pack.ts` 和 Vite 模板默认生成单文件 CommonJS。Runtime 用 `createRequire` 加载 CJS，先注册入口缓存清理，确保停用、重载、启动失败和卸载时在插件清理后删除对应的 `require.cache` 项。预览后绑定清单摘要，安装默认停用。插件与宿主同权限，只加载可信代码。
+- `src/packages.ts` 校验 GitHub Raw HTTPS 清单、文件路径、大小和 SHA-256。每个目录只有 `manifest.json`、一个入口（默认 `plugin.cjs`，兼容旧版 ESM `plugin.js`）和可选 `assets/`。`scripts/pack.ts` 和 Vite 模板默认生成单文件 CommonJS。Runtime 用 `createRequire` 加载 CJS，在 `setup` 前记录入口模块及其父模块。停用、重载、启动失败和卸载时，先执行插件清理，再按对象身份删除入口的 `require.cache` 项，解除与父模块 `children` 的双向引用。兼容未暴露 `module.parent` 的运行时，不清空其他插件或共享依赖。预览后绑定清单摘要，安装默认停用。插件与宿主同权限，只加载可信代码。
 - Runtime 区分持久化定义与当前运行作用域。按插件 ID 互斥变更。启动发出 `plugin.starting` 和 `plugin.started`，启动批次结束发出 `app.ready`。热重载、配置或更新先停止旧作用域，再初始化新实例。失败发出 `plugin.failed` 并尝试恢复旧实例。外部副作用不随回滚撤销。
 - 停止时触发 `plugin.stopping`，取消作用域、逆序执行 `ctx.dispose`，再发出 `plugin.stopped`。关机先发 `app.stopping`，终止聊天并逆序停止插件。生命周期观察者有独立超时，观察失败不阻断变更。
 - `--data_path` 优先于 `DATA_PATH`，默认 `./data`。每实例独占该目录。`pi.sqlite` 使用 WAL，保存插件定义、KV、聊天、记忆和定时任务。`packages/` 放已验证的版本，`storage/<id>/` 提供给插件。密钥在数据库中明文保存，勿提交数据或在日志中输出凭据。

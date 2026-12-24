@@ -14,7 +14,7 @@ assets/
 
 默认入口 `plugin.cjs` 是独立的 CommonJS 包。TypeScript 源码仍可用 `export default` 导出含 `setup(ctx)` 的对象，需要 WebUI 时再提供 `mount(root, extension, api)`。也支持直接写 `module.exports = plugin`。插件自己负责打包依赖。资源目录可省略。
 
-宿主用 `createRequire` 加载入口。插件停用、重载、卸载或启动失败时，宿主在插件清理函数执行后删除该入口的 `require.cache` 项。重新加载时会再次执行模块顶层代码。需要保留的数据请写入[插件存储](/docs/storage)。
+宿主用 `createRequire` 加载入口。插件停用、重载、卸载或启动失败时，宿主先执行 `ctx.dispose` 注册的清理函数，再移除该入口的 `require.cache` 项。如果运行时提供 `module.parent`，宿主还会从父模块的 `children` 中移除该实例，并断开它对父模块的引用。其他插件和共享依赖不受影响。重新加载时会再次执行模块顶层代码。需要保留的数据请写入[插件存储](/docs/storage)。
 
 ## 字段
 

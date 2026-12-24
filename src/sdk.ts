@@ -495,6 +495,7 @@ export interface Context {
   ui(extension: Extension): void
   route(method: WebMethod, path: string, handler: WebHandler): void
   action(name: string, fn: (body: unknown, signal: AbortSignal) => Maybe<unknown>): void
+  /** Runs in reverse registration order before the host removes the CJS entry from its cache and parent. */
   dispose(fn: () => Maybe<void>): void
 }
 export type PluginInfo = {
