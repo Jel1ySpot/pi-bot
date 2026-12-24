@@ -10,6 +10,7 @@ manifest.json
 plugin.cjs
 assets/
   help.txt
+  icon.svg
 ```
 
 Pi Bot 0.9.0 起默认生成独立的 CommonJS 包 `plugin.cjs`。发布此格式前，请先将宿主升级到 0.9.0 或更高版本。已有的 ESM 插件可以继续使用 `plugin.js`。
@@ -27,11 +28,18 @@ TypeScript 源码仍可用 `export default` 导出含 `setup(ctx)` 的对象，�
 | `name` | 1 到 80 个字符 |
 | `version` | 三段数字，可带连字符预发布后缀 |
 | `description` | 至多 500 个字符 |
+| `icon` | 可选，指向 `files` 中的本地图片，例如 `assets/icon.svg` |
 | `settings` | 可选，字段名到设置描述的映射 |
 | `modelProvider` | 可选，`single` 或 `multi`。让模型管理页在尚未注册模型时也能发现提供方插件 |
 | `files` | 相对路径到 64 位小写十六进制 SHA-256 的映射 |
 
 每个设置包含字符串 `label`，可选布尔值 `secret`、`required` 和标量 `default`。密钥字段禁止默认值。设置名以字母开头，可含数字、下划线和连字符，最长 64 位。数组、对象和条件渲染见[递归配置](/docs/settings)。
+
+## 插件图标
+
+将图片放入插件的 `assets/` 目录，在源码 `manifest.json` 中添加 `"icon": "assets/icon.svg"`。支持 SVG、PNG、JPEG、WebP 和 GIF，建议使用正方形图片。Vite 模板和打包脚本会将资源和摘要写入发布包。外部网址和未列入 `files` 的图片无法通过校验。参见 `examples/notes`。
+
+图标用于侧栏插件页面、插件管理、模型管理、设置和市场中已安装的同来源插件。停用后仍可在管理页查看图标。未配置或加载失败时显示默认图标。
 
 ## 限制
 

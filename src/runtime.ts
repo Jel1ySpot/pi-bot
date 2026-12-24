@@ -10,7 +10,7 @@ import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
 import { appSchema } from "./settings"
 import { createProxy } from "./proxy"
 import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
-import { pluginEntry } from "./sdk"
+import { pluginEntry, pluginIcon } from "./sdk"
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
@@ -863,8 +863,12 @@ export class Runtime {
   }
   asset(id: string, revision: string, path: string) {
     const d = this.find(id)
+    // Installed icons remain visible in the manager when the plugin is stopped.
+    const icon = path === pluginIcon(d.manifest) && revision === d.manifest.files[path]
     check(
-      d.digest && this.live.get(id)?.revision === revision && Object.hasOwn(d.manifest.files, path),
+      d.digest &&
+        Object.hasOwn(d.manifest.files, path) &&
+        (icon || this.live.get(id)?.revision === revision),
       "资源不存在",
     )
     return assetFile(join(this.packages.path(id, d.digest), path))

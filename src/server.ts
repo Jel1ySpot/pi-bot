@@ -10,6 +10,7 @@ import { Runtime } from "./runtime"
 import { builtins } from "./builtins"
 import type { Packages } from "./packages"
 import { registerUpdates } from "./update"
+import { registerMonitor } from "./monitor"
 
 export async function serve(
   path: string,
@@ -30,12 +31,13 @@ export async function serve(
           id: "webui",
           version: "1.0.0",
           files: {},
-          name: "聊天界面",
-          description: "设置浏览器发送快捷键和快捷提示词。",
+          name: "WebUI",
+          description: "提供主机监控、主程序更新和聊天界面设置。",
         },
         enabled: true,
         plugin: {
           setup(ctx) {
+            registerMonitor(ctx)
             if (install) registerUpdates(ctx, install)
             ctx.settings.register({
               shortcut: { type: "select", label: "发送快捷键", options: ["Enter", "Ctrl + Enter"] },

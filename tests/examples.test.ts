@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { pack } from "../scripts/pack"
 import { Runtime } from "../src/runtime"
 import { builtins } from "../src/builtins"
-import { Packages } from "../src/packages"
+import { Packages, validate } from "../src/packages"
 
 test("published Telegram and Ask bundles route only allowed users to a model", async () => {
   const dir = mkdtempSync(join(tmpdir(), "packages-"))
@@ -25,6 +25,24 @@ test("published Telegram and Ask bundles route only allowed users to a model", a
       expect(bundle.files["plugin.cjs"]).toBeDefined()
       expect(bundle.files["plugin.js"]).toBeUndefined()
       await p.install("https://raw.githubusercontent.com/org/repo/main/" + name + "/manifest.json")
+    }
+    const notes = p.list().find((p) => p.manifest.id === "notes")!.manifest
+    expect(notes.icon).toBe("assets/icon.svg")
+    const digest = notes.files[notes.icon!]!
+    expect(runtime.asset("notes", digest, notes.icon!).type).toBe("image/svg+xml")
+    expect(() => runtime.asset("notes", digest, "plugin.cjs")).toThrow()
+    expect(() =>
+      runtime.asset("notes", notes.files["assets/help.txt"]!, "assets/help.txt"),
+    ).toThrow()
+    expect(() => runtime.asset("notes", "old", notes.icon!)).toThrow()
+    for (const icon of [
+      "https://example.org/icon.png",
+      "assets/missing.svg",
+      "assets/help.txt",
+      "plugin.cjs",
+      "assets/../icon.png",
+    ]) {
+      expect(() => validate({ ...notes, icon })).toThrow("图标")
     }
     await p.enable("responder")
     await p.enable("notes")

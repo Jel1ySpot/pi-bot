@@ -336,6 +336,8 @@ export type Manifest = {
   name: string
   version: string
   description: string
+  /** Optional image in files, e.g. "assets/icon.svg". */
+  icon?: string
   /** Relative paths to lowercase SHA-256 digests. Bundles have one entry: plugin.cjs or legacy plugin.js (ESM). */
   files: Record<string, string>
   settings?: Settings
@@ -343,6 +345,15 @@ export type Manifest = {
 }
 export function pluginEntry(manifest: Manifest) {
   return Object.hasOwn(manifest.files, "plugin.cjs") ? "plugin.cjs" : "plugin.js"
+}
+/** Also check persisted manifests installed before icon validation was introduced. */
+export function pluginIcon({ icon, files }: Manifest) {
+  if (
+    typeof icon === "string" &&
+    /^assets\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.(?:svg|png|jpe?g|webp|gif)$/i.test(icon) &&
+    Object.hasOwn(files, icon)
+  )
+    return icon
 }
 export type Extension = {
   position?: "before" | "after"
@@ -408,6 +419,18 @@ export type Snapshot = {
   models: string[]
   threads: Thread[]
   preferences: Omit<InferSettings<typeof import("./settings").appSchema>, "proxy">
+}
+/** webui/monitor via Client.call. CPU and memory are host percentages, sizes are bytes. */
+export type HostMonitor = {
+  version: string
+  runtime: string
+  platform: string
+  uptime: number // seconds
+  cores: number
+  total: number
+  rss: number
+  heap: number
+  samples: { time: number; cpu: number | null; memory: number }[]
 }
 /** Built-in webui actions via Client.call. Only the standalone WebUI host can install updates. */
 export type HostUpdate = {

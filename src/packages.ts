@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import { validateSettings } from "./settings"
 import { mkdir, rm, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { pluginEntry, type Manifest } from "./sdk"
+import { pluginEntry, pluginIcon, type Manifest } from "./sdk"
 
 export const identifier = /^[a-z][a-z0-9_-]{0,63}$/
 export function check(ok: unknown, message: string): asserts ok {
@@ -51,16 +51,14 @@ export function validate(m: Manifest) {
   )
   const entry = pluginEntry(m)
   for (const [file, hash] of Object.entries(m.files)) {
-    check(
-      file === entry || /^assets\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(file),
-      "非法资源路径",
-    )
+    check(file === entry || /^assets\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(file), "非法资源路径")
     check(typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash), "无效的 SHA-256")
   }
   check(
     m.modelProvider === undefined || m.modelProvider === "single" || m.modelProvider === "multi",
     "无效的提供方类型",
   )
+  check(m.icon === undefined || pluginIcon(m), "插件图标必须是 files 中列出的 assets/ 图片")
   if (m.settings !== undefined) validateSettings(m.settings)
 }
 export type Download = (url: URL, limit: number, signal?: AbortSignal) => Promise<Uint8Array>

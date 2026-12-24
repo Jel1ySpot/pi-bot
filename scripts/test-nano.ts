@@ -8,6 +8,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { httpClient } from "../src/remote"
+import type { HostMonitor } from "../src/sdk"
 import { sha } from "../src/packages"
 import { Client, StreamableHTTPClientTransport } from "../src/mcp-deps"
 
@@ -106,6 +107,9 @@ async function launch() {
 let app = await launch()
 try {
   const { url, client } = app
+  const monitor = await client.call<HostMonitor>("webui", "monitor")
+  assert.match(monitor.runtime, /^NanoJS /)
+  assert.ok(monitor.rss > 0 && monitor.total > 0 && monitor.cores > 0 && monitor.samples.length)
   const page = await (await fetch(url)).text()
   assert.match(page, /Pi Bot/)
   for (const [, file] of page.matchAll(/(?:src|href)="([^"]+)"/g)) {

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { serve } from "../src/server"
 import { sha } from "../src/packages"
 import { httpClient } from "../src/remote"
+import type { HostMonitor } from "../src/sdk"
 
 test("shared key, session revocation, restart and developer credential isolation", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-access-"))
@@ -59,6 +60,17 @@ test("shared key, session revocation, restart and developer credential isolation
     expect(state.status).toBe(200)
     expect(await state.text()).not.toContain(key)
     const client = httpClient(app.server.url + "api/", key)
+    const monitor = await client.call<HostMonitor>("webui", "monitor")
+    expect(monitor.total).toBeGreaterThan(0)
+    expect(monitor.rss).toBeGreaterThan(0)
+    expect(monitor.samples.at(-1)?.memory).toBeGreaterThanOrEqual(0)
+    expect(monitor.samples.at(-1)?.memory).toBeLessThanOrEqual(100)
+    expect(JSON.stringify(monitor)).not.toContain(key)
+    await expect(client.call("webui", "monitor", {})).rejects.toThrow("无需参数")
+    await client.plugins.disable("webui")
+    await expect(client.call("webui", "monitor")).rejects.toThrow("不可用")
+    await client.plugins.enable("webui")
+    expect((await client.call<HostMonitor>("webui", "monitor")).samples[0]?.cpu).toBeNull()
     const { token } = await client.plugins.develop("test")
     expect((await post("api/state", { Authorization: "Bearer " + token })).status).toBe(401)
     const watch = (await post("api/watch", session)).body!.getReader()
