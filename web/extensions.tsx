@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from "react"
 import type { BrowserAPI, Plugin } from "../src/sdk"
 import { client, type UI } from "./api"
 import { Inbox } from "./inbox"
+import { Logs } from "./logs"
 
 // Native pages ship with the workbench. The server still owns registration and lifetime.
-const pages = new Map([["bot-inbox/messages", Inbox]])
+const pages = new Map([
+  ["bot-inbox/messages", Inbox],
+  ["webui/logs", Logs],
+])
 
 export function SettingsForm({
   entries,

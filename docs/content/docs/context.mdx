@@ -9,6 +9,7 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | --- | --- |
 | `id` | 当前插件 ID |
 | `signal` | 作用域停止时取消的 AbortSignal |
+| `log.debug/info/warn/error(message)` | [记录运行日志](/docs/webui#运行日志)，自动标记当前插件 ID |
 | `client` | [插件和工作台共用的异步接口](/docs/client) |
 | `chat` | 与 Client.chat 共用服务，除 send 和 retry 外均为同步方法 |
 | `call<T>(id, action, payload?)` | 调用其他插件注册的操作 |
@@ -24,6 +25,19 @@ description: API v1。完整类型定义位于 src/sdk.ts。
 | `dispose(fn)` | 注册同步或异步清理回调 |
 | `plugins` | [插件管理器](/docs/manager) |
 | `route(method, path, handler)` | 在 setup 注册受宿主鉴权保护的 Web 路由 |
+
+## 插件日志
+
+在服务端用 `ctx.log` 记录一条文本。宿主附加时间、等级和插件 ID。停用或重载后，旧实例的日志调用会被忽略。
+
+```ts
+ctx.log.debug("开始同步联系人")
+ctx.log.info("联系人已同步")
+ctx.log.warn("服务暂不可用，将在一分钟后重试")
+ctx.log.error("重试次数已用完，同步失败")
+```
+
+不要拼接密钥、请求头、代理地址、原始异常或聊天内容。宿主会遮盖已知的访问密钥、当前插件声明的敏感设置和部分常见凭据格式，无法识别任意文本中的所有敏感数据。请直接写入适合展示给管理员的说明。插件的 `console.log` 不进入运行日志。
 
 ## Web 路由
 

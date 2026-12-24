@@ -33,6 +33,7 @@ import {
   LayoutDashboard,
   MessagesSquare,
   Inbox,
+  ScrollText,
   ChevronRight,
   type LucideIcon,
 } from "lucide-react"
@@ -395,7 +396,16 @@ function App() {
             {link("home", "监控总览", LayoutDashboard)}
             {link("chat", "AI 对话", MessagesSquare)}
             {pages.map((p) =>
-              link(p.key, p.title, p.key === "bot-inbox/messages" ? Inbox : Puzzle, p.icon),
+              link(
+                p.key,
+                p.title,
+                p.key === "bot-inbox/messages"
+                  ? Inbox
+                  : p.key === "webui/logs"
+                    ? ScrollText
+                    : Puzzle,
+                p.icon,
+              ),
             )}
             <h4>管理</h4>
             {link("models", "模型管理", Boxes)}

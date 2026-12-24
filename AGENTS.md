@@ -20,6 +20,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/runtime.ts` 可以直接构造、启动和关闭，不依赖 HTTP、React 或构建后的页面。`src/main.ts` 解析参数，`src/server.ts` 组装默认实例、监听回环地址并提供静态资源。禁止在核心服务中构造 HTTP 响应、读取 DOM 或维护页面路由。
 - `web/api.ts` 是前端接入点。组件通过 Client 调用业务操作。页面导航、主题、草稿、选中状态属于浏览器。插件通过 `ctx.ui` 声明扩展，`web/extensions.tsx` 按插件运行版本加载 `mount`，切换时清理挂载点。`src/server.ts` 给 `plugin.cjs` 加上局部 `module`、`exports` 和 ESM 默认导出后供浏览器导入。浏览器可调用插件的 `action`，服务端必须校验参数。
 - `web/dashboard.tsx` 是工作台默认首页，对话与历史在「AI 对话」中。内置 `webui` 的 `monitor` 操作由 `src/monitor.ts` 提供，每 5 秒采集主机 CPU 和内存，作用域内最多保留 181 个样本，停止时清理定时器。进程指标按需读取。浏览器用 `client.state()` 的往返耗时显示接口延迟。
+- `src/logs.ts` 为每个 Runtime 管理 `logs/pi-bot.log`，插件用作用域内的 `ctx.log.debug/info/warn/error` 写文本。禁止记录凭据、原始异常、请求体和聊天内容。按 `$app.logging` 过滤等级，按 UTF-8 字节数和主机本地日期轮换，按日期清理备份，关闭时清理定时器。内置 `webui` 的 `logs` 操作只接受主文件末尾条数，禁止传入路径或读取备份。`web/logs.tsx` 在最近 N 条中按等级和插件筛选，参见 `tests/logs.test.ts`。
 - 插件可选的 `manifest.icon` 必须指向 `files` 声明的 `assets/` 图片。`pluginIcon` 同时校验旧清单。已登录用户可按图标文件摘要读取当前安装的图标，停用后仍可显示。其余资源仍要求对应运行版本。用 `img` 显示，禁止把插件 SVG 注入 DOM。
 
 - `src/auth.ts` 在 HTTP 入口校验共享访问密钥，`PI_BOT_KEY` 优先，未配置时生成或读取数据目录的 `access.key`。禁止在日志、URL、快照和浏览器存储中写入访问密钥。WebUI 用密钥交换短期 HttpOnly 会话，独立 Client 用 Bearer。保留公开静态资源、初始化器和开发令牌独立鉴权的上传入口。
