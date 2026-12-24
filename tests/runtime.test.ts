@@ -156,7 +156,7 @@ test("plugin can install, reload, update, roll back, disable and uninstall anoth
   expect(app.plugins.list()).toEqual([])
   await app.close()
 })
-test("CommonJS entries leave the cache on teardown and failed setup", async () => {
+test("CommonJS teardown releases the cache and parent references after disposal", async () => {
   const app = new Runtime(temp())
   const p = app.plugins
   const { cache } = createRequire(import.meta.url)
@@ -167,7 +167,10 @@ test("CommonJS entries leave the cache on teardown and failed setup", async () =
   const build = bundle(`let calls = 0
     module.exports = {setup(ctx) {
       ctx.action("count", () => ++calls)
-      ctx.dispose(() => module.exports.cachedAtDispose = !!require.cache[__filename])
+      ctx.dispose(() => {
+        module.exports.cachedAtDispose = require.cache[__filename] === module
+        module.exports.linkedAtDispose = module.parent.children.includes(module)
+      })
     }}`)
   const count = () => app.action(base.id, "count", null, AbortSignal.timeout(1000))
   try {
@@ -177,23 +180,48 @@ test("CommonJS entries leave the cache on teardown and failed setup", async () =
     const key = join(app.packages.path(id, digest), "plugin.cjs")
     const first = cache[key]
     expect(first).toBeDefined()
+    const parent = first!.parent!
+    const expectLoaded = (...keys: string[]) => {
+      const local = (path: string) => path.startsWith(app.packages.root + "/")
+      const children = parent.children.filter((m) => local(m.filename))
+      keys.sort()
+      expect(Object.keys(cache).filter(local).sort()).toEqual(keys)
+      expect(children.map((m) => m.filename).sort()).toEqual(keys)
+      for (const child of children) expect(cache[child.filename]).toBe(child)
+    }
+    expectLoaded(key)
+    const sibling = await p.develop("sibling")
+    const other = await p.push(sibling.token, {
+      ...build,
+      manifest: { ...build.manifest, id: sibling.id },
+    })
+    const siblingKey = join(app.packages.path(sibling.id, other.digest), "plugin.cjs")
+    const second = cache[siblingKey]!
+    expectLoaded(key, siblingKey)
     expect(await count()).toBe(1)
     await p.reload(id)
     expect(first!.exports.cachedAtDispose).toBe(true)
+    expect(first!.exports.linkedAtDispose).toBe(true)
+    expect(first!.parent).toBeNull()
+    expectLoaded(key, siblingKey)
     expect(cache[key]).not.toBe(first)
     expect(await count()).toBe(1)
     await p.push(token, build)
+    expectLoaded(key, siblingKey)
     expect(await count()).toBe(1)
     const broken = bundle('exports.default = { setup() { throw Error("broken") } }')
     await expect(p.push(token, broken)).rejects.toThrow("broken")
-    expect(Object.keys(cache).filter((k) => k.startsWith(app.packages.root + "/"))).toEqual([key])
+    expectLoaded(key, siblingKey)
     expect(await count()).toBe(1)
     await p.disable(id)
-    expect(cache[key]).toBeUndefined()
+    expectLoaded(siblingKey)
     await p.enable(id)
     expect(await count()).toBe(1)
     await p.uninstall(id)
-    expect(cache[key]).toBeUndefined()
+    expectLoaded(siblingKey)
+    expect(cache[siblingKey]).toBe(second)
+    await p.uninstall(sibling.id)
+    expectLoaded()
   } finally {
     await app.close()
   }

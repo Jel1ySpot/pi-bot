@@ -480,11 +480,17 @@ export class Runtime {
         check(sha(await readFile(file)) === def.manifest.files[entry], "插件包已损坏")
         if (entry === "plugin.cjs") {
           const key = requirePlugin.resolve(file)
-          // Registered first so even failed setup releases the module after plugin disposers.
-          scope.cleanup.push(() => {
-            delete requirePlugin.cache[key]
-          })
           const loaded = requirePlugin(key)
+          const cached = requirePlugin.cache[key]
+          const parent = cached?.parent
+          // Run after plugin disposers. Node also retains the entry in createRequire's parent.
+          scope.cleanup.push(() => {
+            if (requirePlugin.cache[key] === cached) delete requirePlugin.cache[key]
+            if (!cached || !parent) return
+            const index = parent.children.indexOf(cached)
+            if (index !== -1) parent.children.splice(index, 1)
+            if (cached.parent === parent) cached.parent = null
+          })
           plugin = loaded?.default ?? loaded
         } else {
           plugin = (await import(pathToFileURL(file).href + "?v=" + scope.revision)).default
