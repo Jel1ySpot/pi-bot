@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import { validateSettings } from "./settings"
 import { mkdir, rm, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import type { Manifest } from "./sdk"
+import { pluginEntry, type Manifest } from "./sdk"
 
 export const identifier = /^[a-z][a-z0-9_-]{0,63}$/
 export function check(ok: unknown, message: string): asserts ok {
@@ -44,12 +44,15 @@ export function validate(m: Manifest) {
     "无效的插件信息",
   )
   check(
-    record(m.files) && m.files["plugin.js"] && Object.keys(m.files).length <= 64,
-    "缺少 plugin.js 或文件过多",
+    record(m.files) &&
+      Object.hasOwn(m.files, "plugin.cjs") !== Object.hasOwn(m.files, "plugin.js") &&
+      Object.keys(m.files).length <= 64,
+    "必须且只能包含一个入口 plugin.cjs 或 plugin.js，文件数不能超过 64",
   )
+  const entry = pluginEntry(m)
   for (const [file, hash] of Object.entries(m.files)) {
     check(
-      file === "plugin.js" || /^assets\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(file),
+      file === entry || /^assets\/(?:[\w-][\w.-]*\/)*[\w-][\w.-]*$/.test(file),
       "非法资源路径",
     )
     check(typeof hash === "string" && /^[a-f0-9]{64}$/.test(hash), "无效的 SHA-256")
@@ -119,7 +122,7 @@ export class Packages {
         await mkdir(dirname(join(tmp, file)), { recursive: true })
         await writeFile(join(tmp, file), bytes)
       }
-      if (existsSync(join(dir, "plugin.js"))) return
+      if (existsSync(join(dir, pluginEntry(m)))) return
       await rename(tmp, dir)
     } finally {
       await rm(tmp, { recursive: true, force: true })

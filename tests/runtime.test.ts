@@ -4,6 +4,7 @@ import { expect } from "expect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createRequire } from "node:module"
 import { Runtime, type Builtin } from "../src/runtime"
 import { Packages, sha, sourceURL, validate } from "../src/packages"
 import type { Context, Incoming, Outgoing } from "../src/sdk"
@@ -155,7 +156,54 @@ test("plugin can install, reload, update, roll back, disable and uninstall anoth
   expect(app.plugins.list()).toEqual([])
   await app.close()
 })
+test("CommonJS entries leave the cache on teardown and failed setup", async () => {
+  const app = new Runtime(temp())
+  const p = app.plugins
+  const { cache } = createRequire(import.meta.url)
+  const bundle = (code: string) => {
+    const js = Buffer.from(code)
+    return { manifest: { ...base, files: { "plugin.cjs": sha(js) } }, files: { "plugin.cjs": js } }
+  }
+  const build = bundle(`let calls = 0
+    module.exports = {setup(ctx) {
+      ctx.action("count", () => ++calls)
+      ctx.dispose(() => module.exports.cachedAtDispose = !!require.cache[__filename])
+    }}`)
+  const count = () => app.action(base.id, "count", null, AbortSignal.timeout(1000))
+  try {
+    await app.start()
+    const { id, token } = await p.develop(base.id)
+    const { digest } = await p.push(token, build)
+    const key = join(app.packages.path(id, digest), "plugin.cjs")
+    const first = cache[key]
+    expect(first).toBeDefined()
+    expect(await count()).toBe(1)
+    await p.reload(id)
+    expect(first!.exports.cachedAtDispose).toBe(true)
+    expect(cache[key]).not.toBe(first)
+    expect(await count()).toBe(1)
+    await p.push(token, build)
+    expect(await count()).toBe(1)
+    const broken = bundle('exports.default = { setup() { throw Error("broken") } }')
+    await expect(p.push(token, broken)).rejects.toThrow("broken")
+    expect(Object.keys(cache).filter((k) => k.startsWith(app.packages.root + "/"))).toEqual([key])
+    expect(await count()).toBe(1)
+    await p.disable(id)
+    expect(cache[key]).toBeUndefined()
+    await p.enable(id)
+    expect(await count()).toBe(1)
+    await p.uninstall(id)
+    expect(cache[key]).toBeUndefined()
+  } finally {
+    await app.close()
+  }
+})
 test("reject unsafe paths and untrusted hosts", () => {
+  expect(() => validate(base)).toThrow("入口")
+  const hash = "a".repeat(64)
+  expect(() => validate({ ...base, files: { "plugin.js": hash, "plugin.cjs": hash } })).toThrow(
+    "入口",
+  )
   expect(() => sourceURL("https://127.0.0.1/a/b/c/manifest.json")).toThrow()
   expect(() =>
     validate({ ...base, files: { "plugin.js": "a".repeat(64), "assets/../x": "b".repeat(64) } }),

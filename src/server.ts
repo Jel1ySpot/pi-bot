@@ -110,6 +110,18 @@ export async function serve(
           if (asset) {
             const file = runtime.asset(asset[1]!, asset[2]!, asset[3]!)
             headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+            if (asset[3] === "plugin.cjs") {
+              // Keep native browser import() and isolate the bundle's CommonJS globals.
+              const module = new Blob(
+                [
+                  "const module = { exports: {} }; (function (module, exports) {",
+                  file,
+                  "\n}).call(module.exports, module, module.exports);\nexport default module.exports?.default ?? module.exports;\n",
+                ],
+                { type: "text/javascript" },
+              )
+              return new Response(module, { headers })
+            }
             return new Response(file, { headers })
           }
           const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1)

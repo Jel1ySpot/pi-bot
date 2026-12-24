@@ -10,6 +10,7 @@ import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
 import { appSchema } from "./settings"
 import { createProxy } from "./proxy"
 import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
+import { pluginEntry } from "./sdk"
 import type { Context, Extension, PluginManager, PluginInfo, Manifest, Plugin, Maybe } from "./sdk"
 import type { LifecycleReason, PluginEvent } from "./sdk"
 import { Bus, untilAbort } from "./bus"
@@ -24,6 +25,9 @@ import { join, resolve } from "node:path"
 import { mkdirSync } from "node:fs"
 import { readFile, rm } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
+import { createRequire } from "node:module"
+
+const requirePlugin = createRequire(import.meta.url)
 
 type Definition = {
   development?: { hash?: string; updatedAt?: number; name?: string }
@@ -471,9 +475,20 @@ export class Runtime {
     try {
       let plugin = this.builtins.get(id)
       if (!plugin) {
-        const file = join(this.packages.path(id, digest!), "plugin.js")
-        check(sha(await readFile(file)) === def.manifest.files["plugin.js"], "插件包已损坏")
-        plugin = (await import(pathToFileURL(file).href + "?v=" + scope.revision)).default
+        const entry = pluginEntry(def.manifest)
+        const file = resolve(this.packages.path(id, digest!), entry)
+        check(sha(await readFile(file)) === def.manifest.files[entry], "插件包已损坏")
+        if (entry === "plugin.cjs") {
+          const key = requirePlugin.resolve(file)
+          // Registered first so even failed setup releases the module after plugin disposers.
+          scope.cleanup.push(() => {
+            delete requirePlugin.cache[key]
+          })
+          const loaded = requirePlugin(key)
+          plugin = loaded?.default ?? loaded
+        } else {
+          plugin = (await import(pathToFileURL(file).href + "?v=" + scope.revision)).default
+        }
       }
       check(plugin && typeof plugin.setup === "function", "缺少 setup")
       await untilAbort(

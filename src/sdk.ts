@@ -336,10 +336,13 @@ export type Manifest = {
   name: string
   version: string
   description: string
-  /** relative paths mapped to lowercase SHA-256 digests, including plugin.js */
+  /** Relative paths to lowercase SHA-256 digests. Bundles have one entry: plugin.cjs or legacy plugin.js (ESM). */
   files: Record<string, string>
   settings?: Settings
   modelProvider?: "single" | "multi"
+}
+export function pluginEntry(manifest: Manifest) {
+  return Object.hasOwn(manifest.files, "plugin.cjs") ? "plugin.cjs" : "plugin.js"
 }
 export type Extension = {
   position?: "before" | "after"

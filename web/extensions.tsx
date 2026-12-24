@@ -57,7 +57,7 @@ function ExternalMount({
       cleanup: void | (() => void)
     setError("")
     const node = root.current!
-    import(base + "plugin.js")
+    import(base + ext.entry)
       .then(({ default: plugin }: { default: Plugin }) => {
         if (closed) return
         if (!plugin.mount) throw Error("缺少 mount")
@@ -85,7 +85,7 @@ function ExternalMount({
       }
       node.replaceChildren()
     }
-  }, [base, ext.id, conversation, message?.content])
+  }, [base, ext.entry, ext.id, conversation, message?.content])
   return (
     <>
       {error && <small role="alert">{error}</small>}

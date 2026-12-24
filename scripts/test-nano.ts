@@ -154,7 +154,10 @@ try {
   await client.chat.retry(conversation, { model: "local/echo" })
   console.log("WebUI, auth, initializer and echo passed")
   const { id, token } = await client.plugins.develop("nano-test")
-  const js = Buffer.from(`export default {setup(ctx){
+  const js = Buffer.from(`let loads = 0
+module.exports = {mount(root){root.textContent="mounted"}, setup(ctx){
+ ctx.action("loads",()=>loads)
+ loads++
  ctx.action("simd",()=>{
    // (func (export "x") (result i32) i32.const 42 i32x4.splat i32x4.extract_lane 0)
    const bytes = Buffer.from("AGFzbQEAAAABBQFgAAF/AwIBAAcFAQF4AAAKCwEJAEEq/RH9GwAL","base64")
@@ -182,15 +185,28 @@ try {
       api: 1,
       version: "1.0.0",
       description: "",
-      files: { "plugin.js": sha(js) },
+      files: { "plugin.cjs": sha(js) },
     },
-    files: { "plugin.js": js },
+    files: { "plugin.cjs": js },
   })
+  const revision = (await client.plugins.list()).find((p) => p.manifest.id === id)!.revision
+  const entry = await fetch(url + "plugin/" + id + "/" + revision + "/plugin.cjs", {
+    headers: { cookie },
+  })
+  assert.equal(entry.status, 200)
+  assert.match(entry.headers.get("content-type")!, /javascript/)
+  const browser = await import(
+    "data:text/javascript;base64," + Buffer.from(await entry.bytes()).toString("base64")
+  )
+  const panel = { textContent: "" }
+  browser.default.mount(panel)
+  assert.equal(panel.textContent, "mounted")
   assert.equal(await client.call(id, "simd"), 42)
   assert.equal(await client.call(id, "cancel"), "cancelled")
   console.log("WebAssembly SIMD and nested AbortSignal cancellation passed")
   await client.call(id, "save")
   await client.plugins.reload(id)
+  assert.equal(await client.call(id, "loads"), 1)
   assert.equal(await client.call(id, "load"), "local/echo")
   console.log("Plugin upload, reload and contexts passed")
   const mcp = new Client({ name: "nano-test", version: "1" })

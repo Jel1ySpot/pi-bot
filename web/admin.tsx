@@ -2,7 +2,7 @@ import { Fields } from "./fields"
 import { Market } from "./marketplace"
 import { sameSource } from "../src/market-query"
 import { Development } from "./development"
-import type { Values } from "../src/sdk"
+import { pluginEntry, type Values } from "../src/sdk"
 import { SettingsForm } from "./extensions"
 import { extensionList } from "./api"
 import { useState, useRef, useEffect, type ReactNode } from "react"
@@ -298,6 +298,7 @@ export function Admin({
           </div>
           {list.map((p) => {
             const m = p.manifest
+            const entryHash = m.files[pluginEntry(m)]
             const Icon =
               m.id === "chat"
                 ? MessageSquare
@@ -447,10 +448,10 @@ export function Admin({
                         <dd>{p.extensions.map((e) => e.title + " (" + e.slot + ")").join("、")}</dd>
                       </>
                     )}
-                    {m.files["plugin.js"] && (
+                    {entryHash && (
                       <>
                         <dt>SHA-256</dt>
-                        <dd>{m.files["plugin.js"]}</dd>
+                        <dd>{entryHash}</dd>
                       </>
                     )}
                   </dl>

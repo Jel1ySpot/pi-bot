@@ -1,4 +1,4 @@
-import type { PluginInfo, Snapshot } from "../src/sdk"
+import { pluginEntry, type PluginInfo, type Snapshot } from "../src/sdk"
 import { httpClient } from "../src/remote"
 // A host restart invalidates sessions and can also replace the bundled WebUI.
 export const client = httpClient("/api/", undefined, () => location.reload())
@@ -18,6 +18,7 @@ export const extensionList = (plugins: PluginInfo[]) =>
     p.extensions.map((ext) => ({
       ...ext,
       plugin: p.manifest.id,
+      entry: pluginEntry(p.manifest),
       builtin: !p.source && !p.development,
       revision: p.revision!,
       key: p.manifest.id + "/" + ext.id,
