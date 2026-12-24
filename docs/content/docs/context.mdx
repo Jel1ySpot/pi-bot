@@ -119,7 +119,7 @@ type RoundDraft = {
   readonly results: readonly CallResult[]
   messages: Message[]
   model: string
-  options: Record<string, unknown>
+  options: ModelOptions
   tools: string[]
   skills: string[]
 }
@@ -131,7 +131,7 @@ type SelectionPatch = string[] | { add?: string[]; remove?: string[] }
 type ContextPatch = {
   messages?: Message[]
   model?: string
-  options?: Record<string, unknown>
+  options?: ModelOptions
   tools?: SelectionPatch
   skills?: SelectionPatch
 }
@@ -150,6 +150,9 @@ type Message = {
   toolRounds?: ToolRound[]
   source?: Address
 }
+type ModelOptions = Record<string, unknown> & {
+  response_format?: { type: string; [key: string]: unknown }
+}
 type ModelRequest = {
   model: string
   middleware?: MiddlewarePolicy
@@ -157,7 +160,7 @@ type ModelRequest = {
   skills?: string[]
   tools?: string[]
   messages: Message[]
-  options?: Record<string, unknown>
+  options?: ModelOptions
   delta?: (text: string) => void
 }
 type Address = {bot: string; channel: string; thread?: string}

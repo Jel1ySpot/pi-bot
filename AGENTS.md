@@ -36,6 +36,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - 传播 `meta.signal` 给嵌套请求和外部 I/O。事件默认超时 180 秒。取消不会强制终止忽略信号的第三方代码。
 - `ctx.bot(id, send)` 返回接收函数。适配器归一化外部消息后广播 `bot.message`。业务插件可请求 `model.generate` 后调用 `msg.reply(text, { quote: true })`。回复通过 `bot.send` 按 bot ID 路由，保留频道和话题。参见 `examples/telegram` 和 `examples/responder`。
 - `src/chat.ts` 统一持久化会话、限制单会话并发、处理停止与重试。发送经 `chat.send` → 内置 Chat 插件 → `model.generate`。中间件可修改请求和结果。流式回调只传增量，最终返回完整文本。仅完成的消息进入后续上下文。
+- 需要 JSON 对象的插件在单次 `model.generate` 或 `model.step` 的 `options.response_format` 传入 `{ type: "json_object" }`，同时在提示词中明确返回 JSON。模型服务仅为 Chat Completions 映射该字段，独立 OpenAI 兼容插件同样支持。修改时覆盖纯文本、多模态、工具循环与未设置该选项的请求，避免全局开启。
 - Chat、Agent 和插件记忆通过 `userMessage(input)` 接收字符串、消息段数组或 Bot 消息。`src/multimodal.ts` 通过 `bot.media` 解析平台引用，Chat 和记忆保存解析后的消息段，重试与工具循环复用。模型调用前再次校验上下文。带段的消息以 `segments` 为准，`content` 是文本摘要。内置提供方只在 `src/model-content.ts` 中映射协议，禁止将原始事件、平台引用或未支持的附件占位符作为模型输入。新增格式时覆盖 `tests/multimodal.test.ts` 的真实请求体测试。
 - `src/builtins.ts` 提供默认 Chat、本地回显和独立 OpenAI 兼容服务。`src/providers.ts` 与 `src/discovery.ts` 负责模型目录、自定义服务、模型发现和高级参数。模型 ID 按首个斜线拆分为 `provider/modelname`，提供方 ID 全局唯一。新增格式检查模型库的 KnownApi 覆盖和离线测试。
 

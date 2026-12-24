@@ -139,18 +139,32 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
     expect((await ctx.chat.retry(chat.conversation, { model })).turn.content).toBe("ok")
     expect(loads).toBe(1)
     const memory = ctx.memory.forMessage(msg)
-    expect(await memory.generate(msg, { model: "openai/test" })).toBe("ok")
+    const options = { response_format: { type: "json_object" } }
+    expect(await memory.generate(msg, { model: "openai/test", options })).toBe("ok")
     expect(memory.history()[0]!.segments).toEqual(history[0]!.segments)
-    expect(await ctx.request("agent.run", { model, input: msg, tools: ["fixture/probe"] })).toBe(
-      "ok",
-    )
+    expect(
+      await ctx.request("agent.run", { model, input: msg, tools: ["fixture/probe"], options }),
+    ).toBe("ok")
     expect(requests.at(-1).messages.at(-1).role).toBe("tool")
     expect(loads).toBe(3)
     expect(requests.length).toBe(5)
+    expect(requests.map((r) => r.response_format)).toEqual([
+      undefined,
+      undefined,
+      ...Array(3).fill(options.response_format),
+    ])
     for (const req of requests) {
       expect(JSON.stringify(req)).not.toContain("private-")
       expect(req.messages.find((m: any) => m.role === "user").content).toEqual(expected)
     }
+    await ctx.request("model.step", {
+      model: "openai/test",
+      messages: [userMessage(msg)],
+      options,
+      definitions: [],
+    })
+    expect(requests.at(-1)).toMatchObject(options)
+    expect(requests.at(-1).messages[0].content).toEqual(expected)
     const remote = httpClient(server.url.origin + "/api/")
     const large = h.image("data:image/png;base64," + Buffer.alloc(550000).toString("base64"))
     const result = await remote.chat.send([large], { model })
@@ -174,7 +188,14 @@ test("Chat, memory and two Agent steps retain attachments without leaking the bo
         providers: [{ provider: "remote", api, base, key: "test", models: ["test"] }],
       })
       requests.length = 0
-      const reply = await ctx.chat.send([image, sticker, file], { model })
+      await expect(
+        ctx.request("model.generate", {
+          model,
+          messages: [userMessage([image, sticker, file])],
+          options,
+        }),
+      ).rejects.toThrow()
+      expect(requests[0]).not.toHaveProperty("response_format")
       expect(requests).toHaveLength(1)
       const body = JSON.stringify(requests[0])
       expect(body).toContain(field)

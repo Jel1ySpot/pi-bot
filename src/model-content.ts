@@ -1,5 +1,16 @@
 import { describe, hasMedia, type MediaSegment, type Message, type Segment } from "./sdk"
 import { check } from "./packages"
+import { object } from "./settings"
+
+/** Only the Chat Completions protocol accepts this top-level field. */
+export function chatResponseFormat(value: unknown) {
+  if (value === undefined) return
+  check(
+    object(value) && typeof value.type === "string" && value.type.trim(),
+    "无效的 response_format",
+  )
+  return value
+}
 
 type Format = "chat" | "responses" | "anthropic" | "gemini"
 const formats = new Map<string, Format>([

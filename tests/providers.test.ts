@@ -146,6 +146,37 @@ test("Provider presets cover the installed chat catalog and dispatch custom Open
     expect(generation.temperature).toBe(0.25)
     expect(generation.top_p).toBe(0.85)
     expect(generation.max_tokens ?? generation.max_completion_tokens).toBe(1234)
+    expect(generation).not.toHaveProperty("response_format")
+    const input = {
+      model: "custom-a/path/one",
+      messages: [{ role: "user" as const, content: "Return a JSON object" }],
+    }
+    const options = {
+      response_format: { type: "json_object" },
+      onPayload: (payload: unknown) => {
+        expect(payload).toMatchObject({ response_format: { type: "json_object" } })
+        return { ...(payload as object), user: "fixture" }
+      },
+    }
+    await c.request("model.generate", { ...input, options })
+    expect(generation).toMatchObject({
+      response_format: { type: "json_object" },
+      user: "fixture",
+      top_p: 0.85,
+    })
+    await c.request("model.step", {
+      ...input,
+      definitions: [],
+      options: { response_format: { type: "json_object" } },
+    })
+    expect(generation.response_format).toEqual({ type: "json_object" })
+    await c.request("model.generate", input)
+    expect(generation).not.toHaveProperty("response_format")
+    const count = seen.length
+    await expect(
+      c.request("model.generate", { ...input, options: { response_format: { type: " " } } }),
+    ).rejects.toThrow("response_format")
+    expect(seen.length).toBe(count)
     await app.close()
     app = new Runtime(root, [modelService])
     await app.start()

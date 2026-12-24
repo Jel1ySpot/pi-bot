@@ -16,7 +16,7 @@ import { check } from "./packages"
 import { loopback } from "./proxy"
 import { object } from "./settings"
 import { discover, validateEndpoint } from "./discovery"
-import { wireContent, nativeContent } from "./model-content"
+import { wireContent, nativeContent, chatResponseFormat } from "./model-content"
 
 const engines = {
   "openai-completions": () => import("@earendil-works/pi-ai/api/openai-completions"),
@@ -365,6 +365,10 @@ export async function nativeStep(
       if (part.type === "image" || (part.type === "sticker" && part.src))
         check(model.input.includes("image"), model.id + " 未声明支持图片输入")
     }
+  const format =
+    model.api === "openai-completions"
+      ? chatResponseFormat(req.options?.response_format)
+      : undefined
   const wire = wireContent(model.api, req.messages)
   const { history, positions } = context(req.messages, model, !!wire)
   const tail: ProviderContext["messages"] = []
@@ -416,11 +420,15 @@ export async function nativeStep(
   const stream = (streamSimple as StreamFunction<KnownApi, SimpleStreamOptions>)(
     model as ChatModel<KnownApi>,
     normalizeContext(history),
-    wire
+    wire || format
       ? {
           ...options,
           onPayload: (payload, model) => {
-            const body = wire(payload)
+            const body = wire ? wire(payload) : payload
+            if (format) {
+              check(object(body), "无法设置 response_format")
+              body.response_format = format
+            }
             mapped = true
             return options?.onPayload?.(body, model) ?? body
           },

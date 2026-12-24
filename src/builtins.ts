@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 import { agent } from "./agent"
-import { chatPayload } from "./model-content"
+import { chatPayload, chatResponseFormat } from "./model-content"
 import { hasMedia } from "./segments"
 import { inbox } from "./inbox"
 import { consumer } from "./consumer"
@@ -140,6 +140,7 @@ export const builtins: Builtin[] = [
               },
               body: JSON.stringify({
                 ...options,
+                response_format: chatResponseFormat(options?.response_format),
                 model: model.slice(provider!.length + 1),
                 messages: chatPayload(messages),
                 stream: true,

@@ -76,11 +76,16 @@ export type AgentCheckpoint = {
   maxCalls: number
   state?: unknown
 }
+/** Provider options for a single model request, also available to round hooks. */
+export type ModelOptions = Record<string, unknown> & {
+  /** Chat Completions wire format. Use { type: "json_object" } and ask for JSON in the prompt. */
+  response_format?: { type: string; [key: string]: unknown }
+}
 export type ContextConfig = Selection & {
   model: string
   conversation?: string
   messages?: Message[]
-  options?: Record<string, unknown>
+  options?: ModelOptions
 }
 export type ContextOverrides = Partial<Omit<ContextConfig, "messages">>
 export type ContextInvocation = ContextOverrides & {
@@ -136,7 +141,7 @@ export type RoundDraft = {
   messages: Message[]
   skills: string[]
   tools: string[]
-  options: Record<string, unknown>
+  options: ModelOptions
 }
 export type ContextDraft = RoundDraft & {
   system(content: string): void
@@ -147,7 +152,7 @@ export type SelectionPatch = string[] | { add?: string[]; remove?: string[] }
 export type ContextPatch = {
   messages?: Message[]
   model?: string
-  options?: Record<string, unknown>
+  options?: ModelOptions
   skills?: SelectionPatch
   tools?: SelectionPatch
 }
@@ -159,7 +164,7 @@ export type ModelRequest = Selection & {
   conversation?: string
   model: string
   messages: Message[]
-  options?: Record<string, unknown>
+  options?: ModelOptions
   delta?: (text: string) => void
 }
 export type Address = { bot: string; channel: string; thread?: string }

@@ -16,6 +16,24 @@ description: 实现自己的提供方，接入聊天和平台消息。
 
 在线发现会向配置的服务发送查询和适用的鉴权信息。查询不可用时显示内置目录或允许手动添加，并不表示密钥已经验证。目录按需获取，不自动启用新出现的模型。
 
+## 按请求指定 JSON 输出
+
+插件调用 Chat Completions 时，在 `options` 中传入 `response_format`。提示词应明确要求输出 JSON，并给出需要的字段。下面的调用只影响本次生成。
+
+```ts
+const raw = await ctx.request("model.generate", {
+  model: "office/example",
+  messages: [{ role: "user", content: '仅输出一个 JSON 对象，格式为 {"text":"一句问候"}。' }],
+  options: { response_format: { type: "json_object" } },
+}, signal)
+const reply = JSON.parse(raw)
+if (typeof reply?.text !== "string") throw Error("回复缺少 text")
+```
+
+`model.step`、`agent.run` 和每轮准备钩子的 `options` 使用同一字段。模型服务根据本轮最终选中的协议处理，仅向 `openai-completions`（含映射到该协议的 OpenRouter）发送此字段。独立 OpenAI 兼容插件也支持。其他内置协议不转发这个字段。省略时沿用上游默认行为。
+
+上游模型需要支持相应格式，部分兼容服务可能忽略参数或返回错误。`json_object` 不约束业务字段，流式增量也可能只有半个对象。等待完整结果后再解析并校验。
+
 ## 注册提供方
 
 ```ts

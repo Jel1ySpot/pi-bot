@@ -162,6 +162,10 @@ try {
 module.exports = {mount(root){root.textContent="mounted"}, setup(ctx){
  ctx.action("runtime",()=>process.versions.nanojs)
  ctx.action("loads",()=>loads)
+ ctx.action("json-format",(_,signal)=>ctx.request("model.generate",{
+   model:"test/sample",messages:[{role:"user",content:"Respond in JSON"}],
+   options:{response_format:{type:"json_object"}}
+ },signal))
  loads++
  ctx.action("simd",()=>{
    // (func (export "x") (result i32) i32.const 42 i32x4.splat i32x4.extract_lane 0)
@@ -293,6 +297,9 @@ module.exports = {mount(root){root.textContent="mounted"}, setup(ctx){
   })
   assert.equal(reply.turn.content, "nano-ok")
   assert.equal(streamed, "nano-ok")
+  assert.equal(bodies.at(-1)!.body.response_format, undefined)
+  await app.client.call(id, "json-format")
+  assert.deepEqual(bodies.at(-1)!.body.response_format, { type: "json_object" })
   const active = crypto.randomUUID()
   const running = app.client.chat.send("cancel-test", {
     conversation: active,
