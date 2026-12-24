@@ -18,7 +18,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/sdk.ts` 定义插件、事件、配置推导、会话与异步 `Client` 契约。服务端插件拿到 `ctx.client`，浏览器插件拿到 `api.client`，WebUI 使用同一接口。插件还可用同步查询等进程内便捷方法。
 - `src/client.ts` 绑定实际服务与调用者的取消信号。`src/http.ts` 将允许的请求委托给 Client，负责响应编码和取消。`src/remote.ts` 把 fetch 和 NDJSON 解码封装成 Client。新增业务能力先定义公共接口，再接入本地和 HTTP 两端，为两端跑同一份契约测试。
 - `src/runtime.ts` 可以直接构造、启动和关闭，不依赖 HTTP、React 或构建后的页面。`src/main.ts` 解析参数，`src/server.ts` 组装默认实例、监听回环地址并提供静态资源。禁止在核心服务中构造 HTTP 响应、读取 DOM 或维护页面路由。
-- `web/api.ts` 是前端接入点。组件通过 Client 调用业务操作。页面导航、主题、草稿、选中状态属于浏览器。插件通过 `ctx.ui` 声明扩展，`web/extensions.tsx` 按插件运行版本加载同一份 ESM 的 `mount`，切换时清理挂载点。浏览器可调用插件的 `action`，服务端必须校验参数。
+- `web/api.ts` 是前端接入点。组件通过 Client 调用业务操作。页面导航、主题、草稿、选中状态属于浏览器。插件通过 `ctx.ui` 声明扩展，`web/extensions.tsx` 按插件运行版本加载 `mount`，切换时清理挂载点。`src/server.ts` 给 `plugin.cjs` 加上局部 `module`、`exports` 和 ESM 默认导出后供浏览器导入。浏览器可调用插件的 `action`，服务端必须校验参数。
 
 - `src/auth.ts` 在 HTTP 入口校验共享访问密钥，`PI_BOT_KEY` 优先，未配置时生成或读取数据目录的 `access.key`。禁止在日志、URL、快照和浏览器存储中写入访问密钥。WebUI 用密钥交换短期 HttpOnly 会话，独立 Client 用 Bearer。保留公开静态资源、初始化器和开发令牌独立鉴权的上传入口。
 - `ctx.route(method, path, handler)` 在 setup 注册精确路径。仅就绪作用域参与匹配，宿主先鉴权、删除凭据头，再传入 Request、绑定请求和作用域的 Client 与取消信号。默认启用的 HTTP 插件 `src/mcp-server.ts` 在 `/mcp` 提供 Streamable HTTP，要求 Bearer，覆盖完整 Client。新增 Client 方法时同步工具、参数校验与 `tests/mcp-server.test.ts`。连接外部服务的 `src/mcp.ts` 独立运行。
@@ -39,7 +39,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 
 - `ctx.bot(id, send, options?)` 可选注册状态和联系人查询。按 ID 路由 `bot.status` 和 `bot.contacts`，旧适配器默认无通讯录。发送成功后 Runtime 广播 `bot.sent` 及可选的回执 ID，发送失败时不广播，观察者失败不改变发送结果。入站可提供 `authorName`、`channelName` 和 `quote`。位于相邻仓库的 OneBot v11 适配器仅依赖 SDK。
 - `src/segments.ts` 定义消息段、`h` 构造函数、摘要及校验，通过 SDK 导出并随初始化器分发。富消息以有序 segments 为准，text 是纯文本回退，quote 独立。适配器通过 status 声明可发送类型、表情、贴纸、表单与媒体选项。`h.sticker(id, name, src)` 和 `h.sticker(src, name?)` 通过图片附件链路展示和传给模型，只有 ID 的贴纸使用文字摘要。QQ 的 `faceType=6` 和对应图片由相邻适配器合为一段。按 ID 路由 `bot.members`、`bot.media` 和 `bot.expand`。平台类型用带命名空间的 custom 段，由适配器校验与转换。
-- 内置 `bot-inbox` 位于 `src/inbox.ts`，用 `bot.message` 和 `bot.sent` 记录本地消息。每个 Bot 最多 5000 条，按频道和话题分组，SQLite 位于插件的 dataPath。不存 raw，不进入 AI 聊天历史。内嵌媒体单独保存并级联清理，编码后总额 256 MiB，按会话、序号和段位置读取。单条内嵌附件总量最多 8 MiB，HTTP action JSON 上限 12 MiB。`web/extensions.tsx` 根据内置来源、插件 ID 和扩展 ID 挂载随 WebUI 编译的页面，按运行版本销毁。外部插件继续走 ESM。`web/inbox.tsx` 和 `web/segments.tsx` 使用共享 Client 操作。远程媒体由用户主动加载，卡片内容按文本显示，禁止在页面或宿主中添加平台协议分支。
+- 内置 `bot-inbox` 位于 `src/inbox.ts`，用 `bot.message` 和 `bot.sent` 记录本地消息。每个 Bot 最多 5000 条，按频道和话题分组，SQLite 位于插件的 dataPath。不存 raw，不进入 AI 聊天历史。内嵌媒体单独保存并级联清理，编码后总额 256 MiB，按会话、序号和段位置读取。单条内嵌附件总量最多 8 MiB，HTTP action JSON 上限 12 MiB。`web/extensions.tsx` 根据内置来源、插件 ID 和扩展 ID 挂载随 WebUI 编译的页面，按运行版本销毁。外部插件通过原生 `import()` 挂载。`web/inbox.tsx` 和 `web/segments.tsx` 使用共享 Client 操作。远程媒体由用户主动加载，卡片内容按文本显示，禁止在页面或宿主中添加平台协议分支。
 
 ## Skill、工具与上下文
 
@@ -59,7 +59,7 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/scaffold.ts` 在 `/npm/` 仅提供 `create-pi-bot-plugin` 及本机配套 SDK。发布包与初始化器共用 `scaffoldFiles` 白名单。修改模板后验证 npm 创建、类型检查、Vite 首次同步、代码和资源变更及正式构建。`.env.local` 只由开发脚本读取，不进入构建或发布物。
 
 - `marketplace/index.json` 是主仓库维护的市场索引，随发布包分发。`src/marketplace.ts` 按需从主仓库 main 读取，失败时回退到上次有效索引或内置副本。通过 `Packages.preview` 并发检查各插件的清单和 ID，缓存远程结果，每次查询重新比对本机来源、版本和摘要。`src/market-query.ts` 共享搜索和来源匹配规则。WebUI、插件和 MCP 通过 `plugins.marketplace` 查询，安装和更新仍使用已有管理器并绑定确认过的摘要。新增收录或修改索引格式时更新 `tests/marketplace.test.ts`。
-- `src/packages.ts` 校验 GitHub Raw HTTPS 清单、文件路径、大小和 SHA-256。每个目录只有 `manifest.json`、单个 `plugin.js` 和可选 `assets/`。预览后绑定清单摘要，安装默认停用。插件与宿主同权限，只加载可信代码。
+- `src/packages.ts` 校验 GitHub Raw HTTPS 清单、文件路径、大小和 SHA-256。每个目录只有 `manifest.json`、一个入口（默认 `plugin.cjs`，兼容旧版 ESM `plugin.js`）和可选 `assets/`。`scripts/pack.ts` 和 Vite 模板默认生成单文件 CommonJS。Runtime 用 `createRequire` 加载 CJS，先注册入口缓存清理，确保停用、重载、启动失败和卸载时在插件清理后删除对应的 `require.cache` 项。预览后绑定清单摘要，安装默认停用。插件与宿主同权限，只加载可信代码。
 - Runtime 区分持久化定义与当前运行作用域。按插件 ID 互斥变更。启动发出 `plugin.starting` 和 `plugin.started`，启动批次结束发出 `app.ready`。热重载、配置或更新先停止旧作用域，再初始化新实例。失败发出 `plugin.failed` 并尝试恢复旧实例。外部副作用不随回滚撤销。
 - 停止时触发 `plugin.stopping`，取消作用域、逆序执行 `ctx.dispose`，再发出 `plugin.stopped`。关机先发 `app.stopping`，终止聊天并逆序停止插件。生命周期观察者有独立超时，观察失败不阻断变更。
 - `--data_path` 优先于 `DATA_PATH`，默认 `./data`。每实例独占该目录。`pi.sqlite` 使用 WAL，保存插件定义、KV、聊天、记忆和定时任务。`packages/` 放已验证的版本，`storage/<id>/` 提供给插件。密钥在数据库中明文保存，勿提交数据或在日志中输出凭据。

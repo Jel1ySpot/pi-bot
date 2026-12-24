@@ -100,7 +100,7 @@ ctx.on("bot.message", async (msg, { signal }) => {
 npm run pack:plugin -- examples/notes dist-plugins/notes
 ```
 
-发布包内的 `plugins/` 已包含打包好的 Telegram、Ask 和便签插件。把单个插件目录内的 `manifest.json`、`plugin.js` 及可选的 `assets/` 发布到 GitHub。将 GitHub Raw 的 HTTPS 清单链接粘贴到「插件 → 安装插件」，确认摘要后配置并启用。
+发布包内的 `plugins/` 已包含打包好的 Telegram、Ask 和便签插件。把单个插件目录内的 `manifest.json`、`plugin.cjs` 及可选的 `assets/` 发布到 GitHub。将 GitHub Raw 的 HTTPS 清单链接粘贴到「插件 → 安装插件」，确认摘要后配置并启用。
 
 ## 文档站
 

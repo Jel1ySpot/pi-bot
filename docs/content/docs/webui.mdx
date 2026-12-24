@@ -1,6 +1,6 @@
 ---
 title: 页面和聊天组件
-description: 同一个 ESM 包分别在服务器和浏览器中加载。
+description: 同一个插件包分别在服务器和浏览器中加载。
 ---
 
 ## 注册与渲染
@@ -22,6 +22,8 @@ export default {
   },
 } satisfies Plugin
 ```
+
+宿主将 `plugin.cjs` 包装为浏览器可导入的 ES 模块，提供局部 `module` 和 `exports`。浏览器没有 Node.js 的 `require`，请将依赖打包进插件，避免在顶层使用服务端专属接口。旧版 `plugin.js` 直接作为 ES 模块加载。
 
 `setup` 仅在服务端调用。`mount` 在浏览器执行，返回同步清理函数。两个环境不共享变量。不要把凭据写进 bundle。服务端操作把参数视为不可信输入并校验类型。
 

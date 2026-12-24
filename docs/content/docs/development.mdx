@@ -42,7 +42,7 @@ npm run dev
 2. 修改 `assets/tip.txt`，页面底部的文本也会更新。
 3. 修改 `mount`，在浏览器开发者工具中观察 DOM 或借助内嵌的源码映射设置断点。`setup` 和事件处理在 NanoJS 进程运行，服务端日志请看 Pi Bot 终端。
 
-Vite 监听 `src/`、`assets/`、`manifest.json`、`vite.config.mjs` 和 `.env.local`。每次成功构建都上传完整的单文件 ESM 和资源。宿主检查 ID、令牌、路径、文件大小与 SHA-256 后再切换运行版本。首次同步自动启用，之后保留启停状态和兼容的配置。停用期间可以继续同步，重新启用才会执行新版本。
+Vite 监听 `src/`、`assets/`、`manifest.json`、`vite.config.mjs` 和 `.env.local`。每次成功构建都上传完整的 `plugin.cjs` 和资源。宿主检查 ID、令牌、路径、文件大小与 SHA-256 后再切换运行版本。首次同步自动启用，之后保留启停状态和兼容的配置。停用期间可以继续同步，重新启用才会执行新版本。
 
 构建错误会留在开发终端，保存修复后会再次同步。运行中的插件若在 `setup` 抛错，宿主会尝试恢复上一个版本。已经发送的消息等外部操作无法撤回。用 `ctx.dispose` 关闭连接，在 `mount` 返回清理函数，避免重载时重复监听。参见[生命周期](/docs/lifecycle)和[浏览器扩展](/docs/webui)。
 
@@ -57,8 +57,8 @@ npm run check
 npm run build
 ```
 
-正式构建检查 TypeScript 类型，输出 `dist/manifest.json`、`dist/plugin.js` 和 `dist/assets/`，关闭内嵌源码映射。只将这些产物用于 [GitHub 安装](/docs/publish)。同一宿主中插件 ID 唯一，可用另一份数据目录测试发布包。
+正式构建检查 TypeScript 类型，输出 `dist/manifest.json`、`dist/plugin.cjs` 和 `dist/assets/`，关闭内嵌源码映射。只将这些产物用于 [GitHub 安装](/docs/publish)。同一宿主中插件 ID 唯一，可用另一份数据目录测试发布包。
 
 ## 自己写同步工具
 
-可以直接用[插件管理器](/docs/manager)的 `push`。独立进程也可向 `POST /api/dev/push` 发送 `multipart/form-data`，请求头包含 `X-Pi: 1` 和 `Authorization: Bearer <令牌>`。`manifest` 为 JSON 文本，其余各项键名是 `plugin.js` 或 `assets/` 下的相对路径，值为文件。清单 `files` 必须包含每个文件的 SHA-256 十六进制摘要。清单上限 64 KiB，最多 64 个文件，合计不超过 16 MiB。成功返回 `id`、`digest` 和 `running`。开发令牌仅用于校验上传目标，不能替代整个管理接口的访问控制。保留宿主默认的回环地址监听。
+可以直接用[插件管理器](/docs/manager)的 `push`。独立进程也可向 `POST /api/dev/push` 发送 `multipart/form-data`，请求头包含 `X-Pi: 1` 和 `Authorization: Bearer <令牌>`。`manifest` 为 JSON 文本，其余各项键名是 `plugin.cjs`（旧版 ESM 用 `plugin.js`）或 `assets/` 下的相对路径，值为文件。清单 `files` 必须包含每个文件的 SHA-256 十六进制摘要。清单上限 64 KiB，最多 64 个文件，合计不超过 16 MiB。成功返回 `id`、`digest` 和 `running`。开发令牌仅用于校验上传目标，不能替代整个管理接口的访问控制。保留宿主默认的回环地址监听。

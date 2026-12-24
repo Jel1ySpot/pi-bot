@@ -11,12 +11,12 @@ export async function pack(folder: string, out: string) {
     entryPoints: [join(dir, "index.ts")],
     platform: "browser",
     bundle: true,
-    format: "esm",
+    format: "cjs",
     minify: true,
     write: false,
   })
   check(result.outputFiles.length === 1, "只能生成一个 JS 包")
-  const files = new Map<string, Uint8Array>([["plugin.js", result.outputFiles[0]!.contents]])
+  const files = new Map<string, Uint8Array>([["plugin.cjs", result.outputFiles[0]!.contents]])
   for await (const name of glob("assets/**/*", { cwd: dir })) {
     const path = join(dir, name)
     const entry = await lstat(path)

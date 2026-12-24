@@ -7,12 +7,14 @@ description: API v1 的单包插件格式。
 
 ```text
 manifest.json
-plugin.js
+plugin.cjs
 assets/
   help.txt
 ```
 
-`plugin.js` 必须是可独立加载的 ESM 模块。默认导出含 `setup(ctx)` 的对象，需要 WebUI 时再提供 `mount(root, extension, api)`。插件自己负责打包依赖。资源目录可省略。
+默认入口 `plugin.cjs` 是独立的 CommonJS 包。TypeScript 源码仍可用 `export default` 导出含 `setup(ctx)` 的对象，需要 WebUI 时再提供 `mount(root, extension, api)`。也支持直接写 `module.exports = plugin`。插件自己负责打包依赖。资源目录可省略。
+
+宿主用 `createRequire` 加载入口。插件停用、重载、卸载或启动失败时，宿主在插件清理函数执行后删除该入口的 `require.cache` 项。重新加载时会再次执行模块顶层代码。需要保留的数据请写入[插件存储](/docs/storage)。
 
 ## 字段
 
@@ -31,4 +33,4 @@ assets/
 
 ## 限制
 
-清单上限 64 KiB。文件清单须含 `plugin.js`，其余仅限 `assets/` 下的相对路径。每段只允许 ASCII 字母、数字、下划线、连字符和非首位的点。文件总数上限 64，合计不超过 16 MiB。建议使用[打包脚本](/docs/publish)生成校验值。
+清单上限 64 KiB。文件清单须包含唯一入口，使用 `plugin.cjs` 或旧版 ESM 的 `plugin.js`，其余仅限 `assets/` 下的相对路径。每段只允许 ASCII 字母、数字、下划线、连字符和非首位的点。文件总数上限 64，合计不超过 16 MiB。建议使用[打包脚本](/docs/publish)生成校验值。

@@ -21,7 +21,9 @@ test("published Telegram and Ask bundles route only allowed users to a model", a
   try {
     await runtime.start()
     for (const name of ["telegram", "responder", "notes"]) {
-      await pack("examples/" + name, join(dir, "org/repo/main", name))
+      const bundle = await pack("examples/" + name, join(dir, "org/repo/main", name))
+      expect(bundle.files["plugin.cjs"]).toBeDefined()
+      expect(bundle.files["plugin.js"]).toBeUndefined()
       await p.install("https://raw.githubusercontent.com/org/repo/main/" + name + "/manifest.json")
     }
     await p.enable("responder")
@@ -29,7 +31,7 @@ test("published Telegram and Ask bundles route only allowed users to a model", a
     const rev = p.list().find((p) => p.manifest.id === "notes")!.revision!
     expect(await runtime.asset("notes", rev, "assets/help.txt").text()).toContain("插入便签")
     await p.reload("notes")
-    expect(() => runtime.asset("notes", rev, "plugin.js")).toThrow()
+    expect(() => runtime.asset("notes", rev, "plugin.cjs")).toThrow()
     await p.configure("telegram", { token: "100:TEST", allow: "42" })
     const done = Promise.withResolvers<void>()
     globalThis.fetch = (async (url: string, options: RequestInit) => {

@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => ({
   publicDir: false,
   envDir: false,
   build: {
-    lib: { entry: "src/index.ts", formats: ["es"], fileName: () => "plugin.js" },
+    lib: { entry: "src/index.ts", formats: ["cjs"], fileName: () => "plugin.cjs" },
     minify: mode === "production",
     sourcemap: mode === "development" ? "inline" : false,
     rolldownOptions: { output: { codeSplitting: false } },
@@ -29,16 +29,16 @@ export default defineConfig(({ mode }) => ({
     {
       name: "pi-bot-package",
       async generateBundle(_, bundle) {
-        const js = bundle["plugin.js"]
+        const js = bundle["plugin.cjs"]
         if (Object.keys(bundle).length !== 1 || js?.type !== "chunk")
-          throw Error("插件必须构建为单个 plugin.js，其他文件请放到 assets/")
+          throw Error("插件必须构建为单个 plugin.cjs，其他文件请放到 assets/")
         const files = {}
         let size = 0
         const hash = (name, bytes) => {
           size += Buffer.byteLength(bytes)
           files[name] = createHash("sha256").update(bytes).digest("hex")
         }
-        hash("plugin.js", js.code)
+        hash("plugin.cjs", js.code)
         for (const fileName of await assets()) {
           const source = await readFile(fileName)
           hash(fileName, source)
