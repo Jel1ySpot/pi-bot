@@ -4,7 +4,8 @@ import { sameSource } from "../src/market-query"
 import { Development } from "./development"
 import { pluginEntry, type Values } from "../src/sdk"
 import { SettingsForm } from "./extensions"
-import { extensionList } from "./api"
+import { extensionList, iconUrl } from "./api"
+import { PluginIcon } from "./plugin-icon"
 import { useState, useRef, useEffect, type ReactNode } from "react"
 import {
   Boxes,
@@ -322,7 +323,9 @@ export function Admin({
                   >
                     <ChevronRight />
                     <span className="badge" data-kind={m.id}>
-                      <Icon />
+                      <PluginIcon src={iconUrl(m)}>
+                        <Icon />
+                      </PluginIcon>
                     </span>
                     <span className="grow">
                       <strong>{m.name}</strong>

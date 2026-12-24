@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react"
 import type { SettingsSnapshot, Values } from "../src/sdk"
-import { client, extensionList, type State } from "./api"
+import { client, extensionList, iconUrl, type State } from "./api"
+import { PluginIcon } from "./plugin-icon"
 import { Fields } from "./fields"
 import { Update } from "./update"
 import { SettingsForm } from "./extensions"
@@ -89,7 +90,11 @@ export function Preferences({ state, refresh }: { state: State; refresh: () => P
                 key={r.id}
                 onClick={() => choose(r)}
               >
-                {r.id === "$app" ? <SlidersHorizontal /> : <Plug />}
+                <PluginIcon
+                  src={iconUrl(state.plugins.find((p) => p.manifest.id === r.id)?.manifest)}
+                >
+                  {r.id === "$app" ? <SlidersHorizontal /> : <Plug />}
+                </PluginIcon>
                 {r.name}
               </button>
             ))}

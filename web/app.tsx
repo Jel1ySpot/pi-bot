@@ -30,9 +30,16 @@ import {
   AudioLines,
   Settings,
   LogOut,
+  LayoutDashboard,
+  MessagesSquare,
+  Inbox,
+  ChevronRight,
+  type LucideIcon,
 } from "lucide-react"
+import { Dashboard, clock } from "./dashboard"
 import { client, type State, extensionList, session } from "./api"
 import { Mount } from "./extensions"
+import { PluginIcon } from "./plugin-icon"
 import { Admin } from "./admin"
 import { h, type Segment, type Turn, type Thread } from "../src/sdk"
 import { Piece, Tools } from "./segments"
@@ -99,7 +106,9 @@ function CopyText({ text }: { text: string }) {
 }
 function App() {
   const [state, set] = useState<State>({ plugins: [], threads: [], models: [] })
-  const [tab, go] = useState("chat")
+  const [tab, go] = useState("home")
+  const [connection, setConnection] = useState<{ time: number; latency: number } | null>()
+  const [refreshing, setRefreshing] = useState(false)
   const [thread, select] = useState("")
   const [turns, show] = useState<Turn[]>([])
   const [draft, write] = useState("")
@@ -114,9 +123,7 @@ function App() {
   const [sidebar, toggle] = useState(innerWidth > 760)
   useEffect(() => {
     const narrow = matchMedia("(max-width: 760px)")
-    const collapse = () => {
-      if (narrow.matches) toggle(false)
-    }
+    const collapse = () => toggle(!narrow.matches)
     narrow.addEventListener("change", collapse)
     return () => narrow.removeEventListener("change", collapse)
   }, [])
@@ -146,16 +153,32 @@ function App() {
   }
   async function refresh() {
     const version = ++revision.current
-    const data = await client.state()
-    if (version === revision.current) set(data)
+    const start = performance.now()
+    try {
+      const data = await client.state()
+      if (version !== revision.current) return
+      set(data)
+      setConnection({ time: Date.now(), latency: Math.round(performance.now() - start) })
+    } catch (e) {
+      if (version !== revision.current) return
+      setConnection(null)
+      throw e
+    }
+  }
+  async function sync() {
+    try {
+      await refresh()
+    } catch {
+      // Connection status is shown separately from chat and plugin errors.
+    }
   }
   useEffect(() => {
-    refresh().catch(showError)
+    void sync()
     const watch = new AbortController()
     async function listen() {
       while (!watch.signal.aborted) {
         try {
-          await client.watchPlugins(() => refresh().catch(showError), watch.signal)
+          await client.watchPlugins(sync, watch.signal)
         } catch {
           /* reconnect after a restart */
         }
@@ -163,16 +186,19 @@ function App() {
       }
     }
     void listen()
-    const timer = setInterval(() => {
-      if (!document.hidden) refresh().catch(showError)
-    }, 5000)
+    const visible = () => {
+      if (!document.hidden) void sync()
+    }
+    const timer = setInterval(visible, 5000)
+    document.addEventListener("visibilitychange", visible)
     return () => {
       watch.abort()
       clearInterval(timer)
+      document.removeEventListener("visibilitychange", visible)
     }
   }, [])
   useEffect(() => {
-    if (tab.includes("/") && !active) go("chat")
+    if (tab.includes("/") && !active) go("home")
   }, [active, tab])
   useEffect(() => {
     document.documentElement.dataset.theme = localStorage.theme = night ? "dark" : "light"
@@ -330,6 +356,22 @@ function App() {
     }
   }
   const filter = state.threads.filter((t) => t.title.toLowerCase().includes(query.toLowerCase()))
+  function link(key: string, title: string, Icon: LucideIcon, icon?: string) {
+    return (
+      <button
+        key={key}
+        className={tab === key ? "selected" : ""}
+        aria-current={tab === key ? "page" : undefined}
+        onClick={() => navigate(key)}
+      >
+        <PluginIcon src={icon}>
+          <Icon />
+        </PluginIcon>
+        <span>{title}</span>
+        {key === "chat" && pending && <small>生成中</small>}
+      </button>
+    )
+  }
   const slots = (slot: string, message?: Turn) =>
     extensions
       .filter((e) => e.slot === slot)
@@ -347,69 +389,58 @@ function App() {
             <PanelLeft />
           </button>
         </div>
-        <button className="primary new" disabled={pending} onClick={() => change()}>
-          <Plus />
-          新建对话
-        </button>
-        <label className="search">
-          <Search />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-            placeholder="搜索对话"
-          />
-        </label>
-        <h4>最近对话</h4>
-        <nav>
-          {filter.map((t) => (
-            <div
-              className={"thread " + (thread === t.id && tab === "chat" ? "selected" : "")}
-              key={t.id}
-            >
-              <button disabled={pending} title={t.title} onClick={() => change(t.id)}>
-                <MessageSquare />
-                <span>{t.title}</span>
+        <nav aria-label="主导航">
+          <div className="destinations">
+            <h4>工作台</h4>
+            {link("home", "监控总览", LayoutDashboard)}
+            {link("chat", "AI 对话", MessagesSquare)}
+            {pages.map((p) =>
+              link(p.key, p.title, p.key === "bot-inbox/messages" ? Inbox : Puzzle, p.icon),
+            )}
+            <h4>管理</h4>
+            {link("models", "模型管理", Boxes)}
+            {link("plugins", "插件管理", Puzzle)}
+            {link("settings", "设置", Settings)}
+          </div>
+          {tab === "chat" && (
+            <div className="history">
+              <button
+                className="primary new"
+                disabled={pending || reading}
+                onClick={() => change()}
+              >
+                <Plus />
+                新建对话
               </button>
-              <button title="重命名" disabled={pending} onClick={() => edit(t)}>
-                <PenLine />
-              </button>
-              <button title="删除" disabled={pending} onClick={() => edit(t, true)}>
-                <Trash2 />
-              </button>
+              <label className="search">
+                <Search />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                  placeholder="搜索对话"
+                />
+              </label>
+              <h4>最近对话</h4>
+              {filter.map((t) => (
+                <div className={"thread " + (thread === t.id ? "selected" : "")} key={t.id}>
+                  <button disabled={pending} title={t.title} onClick={() => change(t.id)}>
+                    <MessageSquare />
+                    <span>{t.title}</span>
+                  </button>
+                  <button title="重命名" disabled={pending} onClick={() => edit(t)}>
+                    <PenLine />
+                  </button>
+                  <button title="删除" disabled={pending} onClick={() => edit(t, true)}>
+                    <Trash2 />
+                  </button>
+                </div>
+              ))}
+              {!filter.length && <small>{query ? "没有匹配的对话" : "暂无对话记录"}</small>}
             </div>
-          ))}
-          {!filter.length && <small>{query ? "没有匹配的对话" : "暂无对话记录"}</small>}
+          )}
         </nav>
         <footer>
-          {pages.map((p) => (
-            <button
-              key={p.key}
-              className={tab === p.key ? "selected" : ""}
-              onClick={() => navigate(p.key)}
-            >
-              <Puzzle />
-              {p.title}
-            </button>
-          ))}
-          <button className={tab === "models" ? "selected" : ""} onClick={() => navigate("models")}>
-            <Boxes />
-            模型
-          </button>
-          <button
-            className={tab === "plugins" ? "selected" : ""}
-            onClick={() => navigate("plugins")}
-          >
-            <Puzzle />
-            插件<span className="count">{state.plugins.filter((p) => p.running).length}</span>
-          </button>
-          <button
-            className={tab === "settings" ? "selected" : ""}
-            onClick={() => navigate("settings")}
-          >
-            <Settings />
-            设置
-          </button>
           <button
             onClick={() =>
               session("logout")
@@ -429,11 +460,38 @@ function App() {
               <PanelLeft />
             </button>
           )}
-          {tab === "chat" ? (
+          {tab === "home" ? (
+            <>
+              <h1>监控总览</h1>
+              <span
+                className={
+                  "connection health " +
+                  (connection ? "running" : connection === null ? "failed" : "")
+                }
+              >
+                {connection ? "服务在线" : connection === null ? "连接中断" : "连接中"}
+              </span>
+              <div className="grow" />
+              {connection && (
+                <small className="syncTime">更新于 {clock(connection.time)} · 每 5 秒刷新</small>
+              )}
+              <button
+                title="立即刷新"
+                disabled={refreshing}
+                onClick={async () => {
+                  setRefreshing(true)
+                  await sync()
+                  setRefreshing(false)
+                }}
+              >
+                <RefreshCw />
+              </button>
+            </>
+          ) : tab === "chat" ? (
             <div className="picker" onClick={(e) => e.stopPropagation()}>
               <button className="trigger" onClick={() => menu(!drop)}>
                 <AudioLines />
-                {selected || "选择模型"}
+                <span>{selected || "选择模型"}</span>
                 <ChevronDown />
               </button>
               {drop && (
@@ -452,12 +510,19 @@ function App() {
               )}
             </div>
           ) : (
-            <button onClick={() => navigate("chat")}>
-              <MessageSquare />
-              返回对话
-            </button>
+            <div className="breadcrumb">
+              <button onClick={() => navigate("home")}>
+                <LayoutDashboard />
+                监控总览
+              </button>
+              <ChevronRight />
+              <span>
+                {active?.title ??
+                  (tab === "settings" ? "设置" : tab === "models" ? "模型管理" : "插件管理")}
+              </span>
+            </div>
           )}
-          <div className="grow" />
+          {tab !== "home" && <div className="grow" />}
           {tab === "chat" && slots("chat.header")}
           {tab === "chat" && !fresh && (
             <button title="新建对话" disabled={pending} onClick={() => change()}>
@@ -468,12 +533,24 @@ function App() {
             {night ? <Sun /> : <Moon />}
           </button>
         </header>
+        {connection === null && (
+          <button className="error" onClick={sync}>
+            连接中断，当前数据可能已过期。点击重试
+          </button>
+        )}
         {error && (
           <button className="error" onClick={() => report("")}>
             {error} ×
           </button>
         )}
-        {tab === "settings" ? (
+        {tab === "home" ? (
+          <Dashboard
+            state={state}
+            latency={connection?.latency}
+            navigate={navigate}
+            model={selected}
+          />
+        ) : tab === "settings" ? (
           <div className="scroll">
             <Preferences state={state} refresh={refresh} />
           </div>

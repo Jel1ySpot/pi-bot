@@ -9,8 +9,9 @@ import {
   Check,
 } from "lucide-react"
 import type { Marketplace, MarketEntry, PluginInfo } from "../src/sdk"
-import { client } from "./api"
-import { marketFilter } from "../src/market-query"
+import { client, iconUrl } from "./api"
+import { PluginIcon } from "./plugin-icon"
+import { marketFilter, sameSource } from "../src/market-query"
 
 const labels = ["全部", "未安装", "可更新", "已安装"] as const
 type Filter = (typeof labels)[number]
@@ -116,7 +117,15 @@ export function Market({
             return (
               <article key={m.id} className="marketRow">
                 <span className="badge">
-                  <Package />
+                  <PluginIcon
+                    src={
+                      current?.source && sameSource(current.source, m.source)
+                        ? iconUrl(current.manifest)
+                        : undefined
+                    }
+                  >
+                    <Package />
+                  </PluginIcon>
                 </span>
                 <div className="marketInfo">
                   <div className="marketName">

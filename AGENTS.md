@@ -19,6 +19,8 @@ WebUI 与 mount ── httpClient ── HTTP ── handleApi ──┘        
 - `src/client.ts` 绑定实际服务与调用者的取消信号。`src/http.ts` 将允许的请求委托给 Client，负责响应编码和取消。`src/remote.ts` 把 fetch 和 NDJSON 解码封装成 Client。新增业务能力先定义公共接口，再接入本地和 HTTP 两端，为两端跑同一份契约测试。
 - `src/runtime.ts` 可以直接构造、启动和关闭，不依赖 HTTP、React 或构建后的页面。`src/main.ts` 解析参数，`src/server.ts` 组装默认实例、监听回环地址并提供静态资源。禁止在核心服务中构造 HTTP 响应、读取 DOM 或维护页面路由。
 - `web/api.ts` 是前端接入点。组件通过 Client 调用业务操作。页面导航、主题、草稿、选中状态属于浏览器。插件通过 `ctx.ui` 声明扩展，`web/extensions.tsx` 按插件运行版本加载 `mount`，切换时清理挂载点。`src/server.ts` 给 `plugin.cjs` 加上局部 `module`、`exports` 和 ESM 默认导出后供浏览器导入。浏览器可调用插件的 `action`，服务端必须校验参数。
+- `web/dashboard.tsx` 是工作台默认首页，对话与历史在「AI 对话」中。内置 `webui` 的 `monitor` 操作由 `src/monitor.ts` 提供，每 5 秒采集主机 CPU 和内存，作用域内最多保留 181 个样本，停止时清理定时器。进程指标按需读取。浏览器用 `client.state()` 的往返耗时显示接口延迟。
+- 插件可选的 `manifest.icon` 必须指向 `files` 声明的 `assets/` 图片。`pluginIcon` 同时校验旧清单。已登录用户可按图标文件摘要读取当前安装的图标，停用后仍可显示。其余资源仍要求对应运行版本。用 `img` 显示，禁止把插件 SVG 注入 DOM。
 
 - `src/auth.ts` 在 HTTP 入口校验共享访问密钥，`PI_BOT_KEY` 优先，未配置时生成或读取数据目录的 `access.key`。禁止在日志、URL、快照和浏览器存储中写入访问密钥。WebUI 用密钥交换短期 HttpOnly 会话，独立 Client 用 Bearer。保留公开静态资源、初始化器和开发令牌独立鉴权的上传入口。
 - `ctx.route(method, path, handler)` 在 setup 注册精确路径。仅就绪作用域参与匹配，宿主先鉴权、删除凭据头，再传入 Request、绑定请求和作用域的 Client 与取消信号。默认启用的 HTTP 插件 `src/mcp-server.ts` 在 `/mcp` 提供 Streamable HTTP，要求 Bearer，覆盖完整 Client。新增 Client 方法时同步工具、参数校验与 `tests/mcp-server.test.ts`。连接外部服务的 `src/mcp.ts` 独立运行。

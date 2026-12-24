@@ -113,9 +113,9 @@ button.selected,
   overflow: hidden;
 }
 aside {
-  width: 222px;
+  width: 218px;
   flex: none;
-  background: var(--side);
+  background: var(--bg);
   border-right: 1px solid var(--line);
   padding: 0 12px 12px;
   display: none;
@@ -137,18 +137,18 @@ header,
   gap: 10px;
 }
 .brand {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.6px;
   padding: 0 3px 0 6px;
-  height: 58px;
+  height: 66px;
+  flex: none;
 }
 .bot {
   width: 30px;
   height: 30px;
 }
 .brand button,
-.count,
 .modelRow svg:last-child,
 .pop svg:last-child {
   margin-left: auto;
@@ -250,14 +250,66 @@ footer button {
   color: var(--fg);
   gap: 12px;
 }
-.count {
-  font-size: 12px;
-  line-height: 21px;
-  padding: 0 7px;
-  border-radius: 6px;
-  background: var(--bg);
-  border: 1px solid var(--line);
+.destinations h4 {
+  font-weight: 500;
   color: var(--muted);
+  margin: 18px 0 8px;
+}
+.destinations h4:not(:first-child),
+.history {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.destinations button {
+  justify-content: start;
+  width: 100%;
+  padding: 11px 13px;
+  margin-bottom: 3px;
+  gap: 12px;
+  color: color-mix(in srgb, var(--fg) 74%, var(--muted));
+  font-size: 14px;
+  font-weight: 500;
+}
+.destinations span,
+.breadcrumb span,
+.trigger span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.destinations button.selected {
+  color: var(--blue);
+  font-weight: 600;
+  background: var(--selected);
+}
+.destinations small {
+  margin: 0 0 0 auto;
+  padding: 0;
+  color: var(--blue);
+}
+nav:has(.history) {
+  display: flex;
+  flex-direction: column;
+}
+nav:has(.history) .destinations {
+  flex: none;
+  max-height: 54%;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.history {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+nav:has(.history) .destinations button {
+  padding-block: 7px;
+}
+nav:has(.history) .destinations h4 {
+  padding-top: 0;
+  border: 0;
+  margin-block: 8px 4px;
 }
 main,
 .chat {
@@ -268,10 +320,48 @@ main,
   flex-direction: column;
 }
 header {
-  height: 52px;
+  height: 66px;
   border-bottom: 1px solid var(--line);
   padding: 0 26px;
   flex: none;
+}
+header h1 {
+  font-size: 20px;
+  margin-right: 4px;
+}
+.connection {
+  color: var(--muted);
+  background: var(--soft);
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+.connection.running {
+  background: #10b98114;
+  color: #08966e;
+}
+[data-theme="dark"] .connection.running {
+  color: #47d6a6;
+}
+.connection.failed {
+  color: #d34f4f;
+}
+.breadcrumb {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.breadcrumb button {
+  white-space: nowrap;
+}
+.breadcrumb > svg {
+  color: var(--faint);
+  width: 14px;
+  flex: none;
+}
+.syncTime {
+  font-variant-numeric: tabular-nums;
 }
 .picker {
   position: relative;
@@ -747,6 +837,18 @@ dialog p {
 .identifier {
   font-size: 12px;
 }
+.pluginIcon {
+  height: 18px;
+  width: 18px;
+  object-fit: contain;
+  flex: none;
+  border-radius: 4px;
+}
+.badge .pluginIcon {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
 .badge {
   width: 33px;
   height: 33px;
@@ -1070,6 +1172,12 @@ dialog .warning {
     height: 58px;
     padding: 0 10px;
     gap: 2px;
+  }
+  header h1 {
+    font-size: 17px;
+  }
+  .syncTime {
+    display: none;
   }
   .column,
   .admin {

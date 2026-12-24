@@ -1,4 +1,4 @@
-import { pluginEntry, type PluginInfo, type Snapshot } from "../src/sdk"
+import { pluginEntry, pluginIcon, type Manifest, type PluginInfo, type Snapshot } from "../src/sdk"
 import { httpClient } from "../src/remote"
 // A host restart invalidates sessions and can also replace the bundled WebUI.
 export const client = httpClient("/api/", undefined, () => location.reload())
@@ -13,11 +13,16 @@ export async function session(action: "login" | "logout" | "session", key?: stri
   return true
 }
 export type State = Omit<Snapshot, "preferences"> & Partial<Pick<Snapshot, "preferences">>
+export function iconUrl(manifest?: Manifest) {
+  const path = manifest && pluginIcon(manifest)
+  if (manifest && path) return "/plugin/" + manifest.id + "/" + manifest.files[path] + "/" + path
+}
 export const extensionList = (plugins: PluginInfo[]) =>
   plugins.flatMap((p) =>
     p.extensions.map((ext) => ({
       ...ext,
       plugin: p.manifest.id,
+      icon: iconUrl(p.manifest),
       entry: pluginEntry(p.manifest),
       builtin: !p.source && !p.development,
       revision: p.revision!,
