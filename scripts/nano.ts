@@ -7,7 +7,7 @@ import { create } from "tar"
 import { scaffoldFiles } from "../src/scaffold-archive"
 
 // Pin the Full build so plugins can use WebAssembly SIMD.
-const runtime = execFileSync("njx", ["toolchain", "install", "nanojs@alpha-0.1.5-708ab1d"], {
+const runtime = execFileSync("njx", ["toolchain", "install", "nanojs@alpha-0.1.6-e06b1af"], {
   encoding: "utf8",
 }).trim()
 const output = resolve("dist-nano/pi-bot")

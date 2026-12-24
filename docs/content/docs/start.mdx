@@ -13,7 +13,7 @@ npm run build
 ./dist-nano/pi-bot --data_path "$HOME/.local/share/pi-bot-nano" --port 3210
 ```
 
-首次构建时 njx 下载固定的 NanoJS 0.1.5 Full，插件可以直接使用 WebAssembly SIMD。esbuild 打包宿主、模型协议模块和 WebUI，`njx build` 将字节码与静态资源封装到可执行文件中。可以把该文件复制到相同架构的 Linux 主机，无需安装 Node.js 或 npm 依赖。首次运行会将静态资源和插件初始化器解压到用户缓存，需保证缓存目录可写。
+首次构建时 njx 下载固定的 NanoJS 0.1.6 Full，插件可以直接使用 WebAssembly SIMD。esbuild 打包宿主、模型协议模块和 WebUI，`njx build` 将字节码与静态资源封装到可执行文件中。可以把该文件复制到相同架构的 Linux 主机，无需安装 Node.js 或 npm 依赖。首次运行会将静态资源和插件初始化器解压到用户缓存，需保证缓存目录可写。
 
 模型发现、推理请求、流式响应和工具循环都在 NanoJS 进程内执行。部署时仍需配置实际的模型服务。使用 stdio MCP 或自行调用外部命令的插件时，还需提供相应可执行文件。
 

@@ -6,7 +6,7 @@
 
 ## 构建 NanoJS 可执行文件
 
-在 WSL 或 Linux 中准备 Node.js 26、npm 和 [njx](https://jel1yspot.github.io/nanojs/docs/)。首次构建会下载固定版本的 NanoJS 0.1.5 Full 和构建工具。插件可使用 WebAssembly SIMD。
+在 WSL 或 Linux 中准备 Node.js 26、npm 和 [njx](https://jel1yspot.github.io/nanojs/docs/)。首次构建会下载固定版本的 NanoJS 0.1.6 Full 和构建工具。插件可使用 WebAssembly SIMD。
 
 ```bash
 npm ci

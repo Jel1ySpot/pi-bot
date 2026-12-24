@@ -156,6 +156,7 @@ try {
   const { id, token } = await client.plugins.develop("nano-test")
   const js = Buffer.from(`let loads = 0
 module.exports = {mount(root){root.textContent="mounted"}, setup(ctx){
+ ctx.action("runtime",()=>process.versions.nanojs)
  ctx.action("loads",()=>loads)
  loads++
  ctx.action("simd",()=>{
@@ -201,6 +202,7 @@ module.exports = {mount(root){root.textContent="mounted"}, setup(ctx){
   const panel = { textContent: "" }
   browser.default.mount(panel)
   assert.equal(panel.textContent, "mounted")
+  assert.equal(await client.call(id, "runtime"), "0.1.6")
   assert.equal(await client.call(id, "simd"), 42)
   assert.equal(await client.call(id, "cancel"), "cancelled")
   console.log("WebAssembly SIMD and nested AbortSignal cancellation passed")
