@@ -8,7 +8,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { httpClient } from "../src/remote"
-import type { HostMonitor } from "../src/sdk"
+import type { HostLogs, HostMonitor } from "../src/sdk"
 import { sha } from "../src/packages"
 import { Client, StreamableHTTPClientTransport } from "../src/mcp-deps"
 
@@ -160,6 +160,7 @@ try {
   const { id, token } = await client.plugins.develop("nano-test")
   const js = Buffer.from(`let loads = 0
 module.exports = {mount(root){root.textContent="mounted"}, setup(ctx){
+ ctx.log.info("插件日志测试")
  ctx.action("runtime",()=>process.versions.nanojs)
  ctx.action("loads",()=>loads)
  ctx.action("json-format",(_,signal)=>ctx.request("model.generate",{
@@ -198,6 +199,9 @@ module.exports = {mount(root){root.textContent="mounted"}, setup(ctx){
     },
     files: { "plugin.cjs": js },
   })
+  const logs = await client.call<HostLogs>("webui", "logs", { limit: 10 })
+  assert.equal(logs.failure, undefined)
+  assert.ok(logs.entries.some((entry) => entry.source === id && entry.message === "插件日志测试"))
   const revision = (await client.plugins.list()).find((p) => p.manifest.id === id)!.revision
   const entry = await fetch(url + "plugin/" + id + "/" + revision + "/plugin.cjs", {
     headers: { cookie },

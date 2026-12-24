@@ -169,6 +169,7 @@ export class Chat {
         return context
       })()
       try {
+        this.app.log.debug(retry ? "正在重试对话生成" : "正在生成对话回复")
         started?.()
         const result = await request(
           "chat.send",
@@ -192,8 +193,11 @@ export class Chat {
         )
         turn.content = result
         turn.status = "complete"
+        this.app.log.debug("对话生成完成")
       } catch (err) {
         turn.status = combined.aborted ? "stopped" : "error"
+        if (combined.aborted) this.app.log.debug("对话生成已取消")
+        else this.app.log.error(deadline.aborted ? "对话生成超时" : "对话生成失败")
         if (turn.status === "error")
           turn.content +=
             (turn.content ? "\n\n" : "") + (err instanceof Error ? err.message : "生成失败")

@@ -425,6 +425,21 @@ export type Snapshot = {
   threads: Thread[]
   preferences: Omit<InferSettings<typeof import("./settings").appSchema>, "proxy">
 }
+export const logLevels = ["debug", "info", "warn", "error"] as const
+export type LogLevel = (typeof logLevels)[number]
+export type Logger = { readonly [K in LogLevel]: (message: string) => void }
+export type LogEntry = {
+  time: number
+  level: LogLevel
+  source: string
+  message: string
+}
+/** webui/logs accepts { limit?: number } (1–1000). Only the active file, newest first. */
+export type HostLogs = {
+  entries: LogEntry[]
+  settings: InferSettings<typeof import("./settings").appSchema>["logging"]
+  failure?: string
+}
 /** webui/monitor via Client.call. CPU and memory are host percentages, sizes are bytes. */
 export type HostMonitor = {
   version: string
@@ -459,6 +474,8 @@ export type WebMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "
 /** request.signal tracks the transport. The client and signal also stop on plugin unload. */
 export type WebHandler = (request: Request, client: Client, signal: AbortSignal) => Maybe<Response>
 export interface Context {
+  /** Scoped to this plugin instance. Never include credentials or private message content. */
+  readonly log: Logger
   readonly events: EventRegistry
   readonly client: Client
   /** Server-side HTTP requests using this runtime's current proxy. Pass the caller's signal. */

@@ -6,8 +6,9 @@ import { message as rich, mediaSource } from "./segments"
 import { extensions } from "./capabilities"
 import { contextPipeline } from "./rounds"
 import { continuation, type ControlledRequest } from "./checkpoint"
-import type { Settings, Values, SettingsManager, WebHandler } from "./sdk"
-import { appSchema } from "./settings"
+import type { Settings, Values, SettingsManager, WebHandler, Logger } from "./sdk"
+import { appSchema, secretValues } from "./settings"
+import { Logs } from "./logs"
 import { createProxy } from "./proxy"
 import { validateSettings, parseSettings, publicValues, configure, migrateValues } from "./settings"
 import { pluginEntry, pluginIcon } from "./sdk"
@@ -41,6 +42,7 @@ type Definition = {
 }
 type Action = Parameters<Context["action"]>[1]
 class Scope {
+  constructor(readonly log: Logger) {}
   capabilities: import("./sdk").Capabilities = { tools: [], skills: [] }
   scheduler?: PluginScheduler
   stop = new AbortController()
@@ -57,14 +59,16 @@ class Scope {
     for (const fn of this.cleanup.reverse()) {
       try {
         await untilAbort(Promise.resolve(fn()), AbortSignal.timeout(5000))
-      } catch (e) {
-        console.error("Plugin cleanup failed", e)
+      } catch {
+        this.log.error("插件清理失败")
       }
     }
   }
 }
 export type Builtin = { previousId?: string; manifest: Manifest; plugin: Plugin; enabled: boolean }
 export class Runtime {
+  readonly logs: Logs
+  readonly log: Logger
   readonly chat: Chat
   readonly bus = new Bus()
   readonly db: Database
@@ -90,6 +94,13 @@ export class Runtime {
   private lifecycle = this.bus.scope("$runtime", new AbortController().signal)
   private async notify(event: PluginEvent, def: Definition, reason: LifecycleReason) {
     const { id, version } = def.manifest
+    const level =
+      event === "plugin.failed"
+        ? "error"
+        : event === "plugin.starting" || event === "plugin.stopping"
+          ? "debug"
+          : "info"
+    this.logs.logger(id)[level](event + " · " + version + " · " + reason)
     try {
       await this.lifecycle.emit(
         event,
@@ -97,19 +108,27 @@ export class Runtime {
         AbortSignal.timeout(5000),
       )
     } catch {
-      console.warn("Lifecycle listener failed", event, id)
+      this.logs.logger(id).warn("生命周期监听器失败 · " + event)
     }
     if (event === "plugin.started" && this.started) this.live.get(id)?.scheduler?.start()
   }
   private async appEvent(event: "app.ready" | "app.stopping") {
     const running = Object.freeze([...this.live.keys()])
+    this.log.info(
+      event === "app.ready" ? "宿主已就绪，" + running.length + " 个插件正在运行" : "宿主正在停止",
+    )
     try {
       await this.lifecycle.emit(event, Object.freeze({ running }), AbortSignal.timeout(5000))
     } catch {
-      console.warn("Lifecycle listener failed", event)
+      this.log.warn("生命周期监听器失败 · " + event)
     }
   }
-  constructor(path: string, builtins: Builtin[] = [], packages?: Packages) {
+  constructor(
+    path: string,
+    builtins: Builtin[] = [],
+    packages?: Packages,
+    redact?: (message: string) => string,
+  ) {
     contextPipeline(this.bus, () => this.capabilities().tools)
     this.root = resolve(path)
     mkdirSync(this.root, { recursive: true, mode: 0o700 })
@@ -124,6 +143,8 @@ export class Runtime {
    CREATE TABLE IF NOT EXISTS plugins(id TEXT PRIMARY KEY, definition TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS scheduled(owner TEXT,id TEXT,name TEXT,at INTEGER,payload TEXT,PRIMARY KEY(owner,id));
    CREATE TABLE IF NOT EXISTS kv(owner TEXT,key TEXT,value TEXT,PRIMARY KEY(owner,key));`)
+    this.logs = new Logs(join(this.root, "logs"), redact)
+    this.log = this.logs.logger("$runtime")
     this.chat = new Chat(this)
     const prefs = this.db
       .query<{ value: string }, []>("SELECT value FROM kv WHERE owner='$app' AND key='settings'")
@@ -131,9 +152,11 @@ export class Runtime {
     if (prefs) {
       const saved = JSON.parse(prefs.value)
       this.preferences = saved.values
-      this.proxy = createProxy(parseSettings(appSchema, this.preferences).proxy)
       this.appRevision = saved.revision
     }
+    const parsed = parseSettings(appSchema, this.preferences)
+    this.proxy = createProxy(parsed.proxy)
+    this.logs.configure(parsed.logging, [parsed.proxy.password, this.proxy?.url ?? ""])
     for (const row of this.db
       .query<{ definition: string }, []>("SELECT definition FROM plugins")
       .all()) {
@@ -200,6 +223,7 @@ export class Runtime {
     await this.appEvent("app.stopping")
     await this.chat.close()
     for (const id of [...this.live.keys()].reverse()) await this.stop(id, "shutdown")
+    this.logs.close()
     this.db.close()
   }
   models = () =>
@@ -261,13 +285,14 @@ export class Runtime {
     const id = def.manifest.id,
       signal = scope.stop.signal
     const events = this.bus.scope(id, signal, () => scope.ready)
-    scope.scheduler = new PluginScheduler(this.db, id, signal)
+    scope.scheduler = new PluginScheduler(this.db, id, signal, scope.log)
     const dataPath = join(this.root, "storage", id)
     mkdirSync(dataPath, { recursive: true })
     const dynamic: Settings = {}
     const previous = def.dynamic
     def.dynamic = dynamic
     const values = parseSettings(def.manifest.settings ?? {}, def.config)
+    const secrets = secretValues(def.manifest.settings ?? {}, values)
     const config = Object.fromEntries(
       Object.entries(values).map(([key, v]) => [
         key,
@@ -279,6 +304,7 @@ export class Runtime {
     const runtime = this
     return {
       ...events,
+      log: this.logs.logger(id, signal, secrets),
       ...extensions(events, id, scope.revision, scope.capabilities, contexts),
       contexts,
       client,
@@ -309,6 +335,7 @@ export class Runtime {
           }
           Object.assign(dynamic, structuredClone(schema))
           const result = parseSettings(schema, def.config)
+          secrets.push(...secretValues(schema, result))
           validate?.(result)
           return result
         },
@@ -439,7 +466,7 @@ export class Runtime {
             const receipt = await send(message, meta)
             // Observers must never turn an acknowledged send into a retry.
             void events.emit("bot.sent", { ...message, id: receipt?.id }).catch(() => {
-              if (!signal.aborted) console.warn("bot.sent observer failed", bot)
+              if (!signal.aborted) scope.log.warn("bot.sent 监听器失败 · " + bot)
             })
           },
           accepts,
@@ -469,7 +496,7 @@ export class Runtime {
       digest,
     } = def
     check(!def.development || digest, "请先通过 Vite 同步插件")
-    const scope = new Scope()
+    const scope = new Scope(this.logs.logger(id))
     await this.notify("plugin.starting", def, reason)
     this.live.set(id, scope)
     try {
@@ -632,6 +659,10 @@ export class Runtime {
         const updated =
           values === null ? {} : configure(appSchema, this.preferences, values, this.appRevision)
         const parsed = parseSettings(appSchema, updated)
+        check(
+          Number.isInteger(parsed.logging.days) && Number.isInteger(parsed.logging.maxFileMB),
+          "日志文件上限和备份天数必须是整数",
+        )
         const proxy = createProxy(parsed.proxy)
         check(
           Number.isInteger(parsed.historyLimit) && Number.isInteger(parsed.timeout),
@@ -646,6 +677,8 @@ export class Runtime {
         ])
         this.preferences = updated
         this.proxy = proxy
+        this.logs.configure(parsed.logging, [parsed.proxy.password, proxy?.url ?? ""])
+        this.log.info(values === null ? "应用设置已重置" : "应用设置已更新")
         this.appRevision = revision
       } else {
         const d = this.find(id)
@@ -664,7 +697,7 @@ export class Runtime {
           AbortSignal.timeout(5000),
         )
       } catch {
-        console.warn("Settings listener failed", id)
+        this.log.warn("设置监听器失败 · " + id)
       }
     })
   }
@@ -790,7 +823,7 @@ export class Runtime {
           const unused = this.definitions.get(id)?.digest === digest ? old.digest : digest
           if (unused && unused !== this.definitions.get(id)?.digest)
             await rm(this.packages.path(id, unused), { recursive: true, force: true }).catch(() =>
-              console.warn("开发版本清理失败", id),
+              this.logs.logger(id).warn("开发版本清理失败"),
             )
         }
         return { id, digest, running: !!this.live.get(id)?.ready }

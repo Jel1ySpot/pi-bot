@@ -1,5 +1,5 @@
 import type { Database } from "./sqlite"
-import type { ScheduledJob, Scheduler, TimerCallback, JobHandler } from "./sdk"
+import type { ScheduledJob, Scheduler, TimerCallback, JobHandler, Logger } from "./sdk"
 import { check, identifier } from "./packages"
 
 function timestamp(value: Date | number) {
@@ -16,6 +16,7 @@ export class PluginScheduler implements Scheduler {
     private db: Database,
     private owner: string,
     private signal: AbortSignal,
+    private log: Logger,
   ) {
     signal.addEventListener(
       "abort",
@@ -44,7 +45,7 @@ export class PluginScheduler implements Scheduler {
           if (this.signal.aborted) return
           if (Date.now() < at) return this.arm(id, at)
           void this.fire(id).catch(() => {
-            if (!this.signal.aborted) console.error("Scheduled task failed", this.owner, id)
+            if (!this.signal.aborted) this.log.error("定时任务执行失败 · " + id)
           })
         },
         Math.min(60_000, Math.max(0, at - Date.now())),

@@ -91,6 +91,7 @@ export function access(root: string, key = process.env.PI_BOT_KEY ?? fileKey(roo
   }
   return {
     authenticate,
+    redact: (message: string) => message.replaceAll(key, "●"),
     close() {
       for (const id of sessions.keys()) revoke(id)
     },

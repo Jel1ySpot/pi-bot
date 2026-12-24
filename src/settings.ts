@@ -1,5 +1,5 @@
 import type { Settings, Field, SettingValues, SettingData, Values } from "./sdk"
-import { defineSettings } from "./sdk"
+import { defineSettings, logLevels } from "./sdk"
 export const appSchema = defineSettings({
   defaultModel: {
     label: "默认模型",
@@ -13,6 +13,41 @@ export const appSchema = defineSettings({
   },
   historyLimit: { type: "number", label: "上下文消息数", min: 1, max: 200, default: 80 },
   timeout: { type: "number", label: "生成超时（秒）", min: 1, max: 180, default: 180 },
+  logging: {
+    type: "object",
+    label: "运行日志",
+    properties: {
+      level: {
+        type: "select",
+        label: "最低记录等级",
+        options: logLevels,
+        default: "info",
+        description: "按 debug、info、warn、error 递增，只记录所选等级及以上的日志。",
+      },
+      keepBackups: {
+        type: "boolean",
+        label: "保留日志备份",
+        default: true,
+        description: "跨天或写满时按日期和序号备份。关闭后，届时清空主文件，已有备份仍按期限清理。",
+      },
+      maxFileMB: {
+        type: "number",
+        label: "单个日志文件上限（MiB）",
+        min: 1,
+        max: 256,
+        default: 10,
+        description: "主文件达到上限后按日期和序号分卷。调低上限不会拆分已有记录。",
+      },
+      days: {
+        type: "number",
+        label: "日志备份保留天数",
+        min: 1,
+        max: 365,
+        default: 7,
+        description: "按主机本地日期计算，不含今天。缩短期限会立即清理过期备份。",
+      },
+    },
+  },
   proxy: {
     type: "object",
     label: "出站代理",
@@ -195,6 +230,11 @@ function transform(
 }
 export function publicValues(schema: Settings, values: Values, salt: string) {
   return transform(schema, values, salt, new Map(), false)
+}
+export function secretValues(schema: Settings, values: Values) {
+  const secrets = new Map<string, Secret>()
+  transform(schema, values, "", secrets, false)
+  return [...secrets.values()].map(({ value }) => value)
 }
 /** Carry only compatible fields across schema upgrades. A secret must stay secret and retain its bindings. */
 export function migrateValues(previous: Settings, next: Settings, saved: Values): Values {

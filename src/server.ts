@@ -32,12 +32,14 @@ export async function serve(
           version: "1.0.0",
           files: {},
           name: "WebUI",
-          description: "提供主机监控、主程序更新和聊天界面设置。",
+          description: "提供主机监控、运行日志、主程序更新和聊天界面设置。",
         },
         enabled: true,
         plugin: {
           setup(ctx) {
             registerMonitor(ctx)
+            ctx.ui({ id: "logs", slot: "page", title: "运行日志" })
+            ctx.action("logs", (body) => runtime.logs.read(body))
             if (install) registerUpdates(ctx, install)
             ctx.settings.register({
               shortcut: { type: "select", label: "发送快捷键", options: ["Enter", "Ctrl + Enter"] },
@@ -48,6 +50,7 @@ export async function serve(
       },
     ],
     packages,
+    sessions.redact,
   )
   const web = fileURLToPath(webRoot)
   await runtime.start()
